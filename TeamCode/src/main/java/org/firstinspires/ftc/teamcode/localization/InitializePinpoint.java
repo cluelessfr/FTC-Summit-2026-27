@@ -7,14 +7,17 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
 import org.firstinspires.ftc.teamcode.pedroPathing.LatestPose;
 
 public class InitializePinpoint {
 
+    public static final double DEFAULT_FIELD_HEADING_RADIANS = Math.PI;
+    public static final double FIELD_CENTER_INCHES = 72.0;
+
     private final GoBildaPinpointDriver pinpoint;
     private final boolean autonomousPoseRestored;
     private long poseFrameId;
-    private static final double FIELD_CENTER_INCHES = 72.0;
     private static final String PINPOINT_NAME = "pinpoint";
     private static final DistanceUnit DISTANCE_UNIT = DistanceUnit.MM;
     private static final GoBildaPinpointDriver.GoBildaOdometryPods ENCODER_RESOLUTION = GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_SWINGARM_POD;
@@ -39,7 +42,7 @@ public class InitializePinpoint {
         } else {
             pinpoint.setPosX(FIELD_CENTER_INCHES, DistanceUnit.INCH);
             pinpoint.setPosY(FIELD_CENTER_INCHES, DistanceUnit.INCH);
-            pinpoint.setHeading(Math.PI, AngleUnit.RADIANS);
+            pinpoint.setHeading(DEFAULT_FIELD_HEADING_RADIANS, AngleUnit.RADIANS);
         }
 
         pinpoint.update();
@@ -56,6 +59,10 @@ public class InitializePinpoint {
 
     public long getPoseFrameId() { return poseFrameId; }
 
+    public boolean hasRestoredAutonomousPose() {
+        return autonomousPoseRestored;
+    }
+
     public double getXInches() {
         return pinpoint.getPosX(DistanceUnit.INCH);
     }
@@ -66,6 +73,10 @@ public class InitializePinpoint {
 
     public double getHeadingRadians() {
         return pinpoint.getHeading(AngleUnit.RADIANS);
+    }
+
+    public double getHeadingVelocityDegreesPerSecond() {
+        return pinpoint.getHeadingVelocity(UnnormalizedAngleUnit.DEGREES);
     }
 
     public double getXVelocityInches() {

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.teleop;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.driveTrain.FieldCentricDrive;
+import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
@@ -18,12 +19,15 @@ public class FieldCentricANDIntakeMotorANDIntakeServoDUO extends LinearOpMode {
         try {
             IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
             IntakeServos intakeServos = new IntakeServos(hardwareMap);
+            FlywheelMotor flywheelMotor = new FlywheelMotor(hardwareMap);
             try {
                 telemetry.addData("Status", "Initialized; waiting for Start");
                 drive.addInitializationTelemetry(telemetry);
-                telemetry.addLine("GP2: A intake; B reverse; X presets; Y retract; D-pad left/right adjust.");
+                telemetry.addLine("GP2: A toggles intake and transfer. Right trigger reverses both.");
+                telemetry.addLine("GP1 controls the intake servo.");
                 intakeMotor.addTelemetry(telemetry);
                 intakeServos.addTelemetry(telemetry);
+                flywheelMotor.addTelemetry(telemetry);
                 telemetry.update();
                 waitForStart();
 
@@ -31,7 +35,8 @@ public class FieldCentricANDIntakeMotorANDIntakeServoDUO extends LinearOpMode {
                     pinpoint.update();
                     drive.update(gamepad1);
                     intakeMotor.update(gamepad2);
-                    intakeServos.update(gamepad2);
+                    intakeServos.update(gamepad1);
+                    flywheelMotor.update(gamepad2);
                     drive.addTelemetry(telemetry);
                     intakeMotor.addTelemetry(telemetry);
                     intakeServos.addTelemetry(telemetry);

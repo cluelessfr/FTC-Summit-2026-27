@@ -14,7 +14,7 @@ public class TestIntakeMotorONLY extends LinearOpMode {
     public void runOpMode() {
         IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
         try {
-            telemetry.addLine("Gamepad 1: A on/off; B reverse; intake runs at 100% power.");
+            telemetry.addLine("Gamepad 1: A toggles intake and transfer. Right trigger reverses both.");
             telemetry.update();
             waitForStart();
 

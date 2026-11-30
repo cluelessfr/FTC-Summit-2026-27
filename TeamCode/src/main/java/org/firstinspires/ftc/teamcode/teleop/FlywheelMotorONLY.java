@@ -14,7 +14,7 @@ public class FlywheelMotorONLY extends LinearOpMode {
     public void runOpMode() {
         FlywheelMotor flywheelMotor = new FlywheelMotor(hardwareMap);
         try {
-            telemetry.addLine("Gamepad 1: A on/off; B reverse; D-pad up/down adjusts power.");
+            telemetry.addLine("Gamepad 1 left trigger toggles the flywheel.");
             flywheelMotor.addTelemetry(telemetry);
             telemetry.update();
             waitForStart();

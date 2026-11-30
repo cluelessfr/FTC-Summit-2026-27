@@ -26,7 +26,7 @@ public class FieldCentricDrive {
     private final DcMotorEx backLeft;
     private final DcMotorEx backRight;
     private final InitializePinpoint pinpoint;
-    private double headingOffsetRadians = 0;
+    private double headingOffsetRadians;
     private boolean resetYawWasPressed;
     private double holdHeadingRadians;
     private boolean headingHoldActive = false;
@@ -58,6 +58,9 @@ public class FieldCentricDrive {
         backLeft = hardwareMap.get(DcMotorEx.class, BACK_LEFT_NAME);
         backRight = hardwareMap.get(DcMotorEx.class, BACK_RIGHT_NAME);
         this.pinpoint = pinpoint;
+        // Standalone TeleOp starts facing the red wall. Auto handoff keeps the established field axes.
+        headingOffsetRadians = pinpoint.hasRestoredAutonomousPose()
+                ? 0.0 : InitializePinpoint.DEFAULT_FIELD_HEADING_RADIANS;
 
         frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
         backLeft.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -76,7 +79,10 @@ public class FieldCentricDrive {
     }
 
     public void update(Gamepad gamepad) {
-        boolean resetYawPressed = gamepad.dpad_up;
+        update(gamepad, gamepad.dpad_up);
+    }
+
+    public void update(Gamepad gamepad, boolean resetYawPressed) {
         if (resetYawPressed && !resetYawWasPressed) {
             resetHeading();
         }
@@ -134,8 +140,7 @@ public class FieldCentricDrive {
             fieldForward = 0.0;
         }
 
-        double headingRadians =
-                pinpoint.getHeadingRadians() - headingOffsetRadians;
+        double headingRadians = currentHeading - headingOffsetRadians;
 
         // Rotate the field-relative translation command by negative robot heading.
         double cosine = Math.cos(headingRadians);
@@ -206,7 +211,7 @@ public class FieldCentricDrive {
     public void addTelemetry(Telemetry telemetry) {
         pinpoint.addTelemetry(telemetry);
         telemetry.addData("Drive heading (deg)", "%.1f",
-                Math.toDegrees(pinpoint.getHeadingRadians() - headingOffsetRadians));
+                Math.toDegrees(Math.IEEEremainder(pinpoint.getHeadingRadians() - headingOffsetRadians, 2 * Math.PI)));
         telemetry.addData("Heading hold", headingHoldActive ? "ON; error %.1f deg" : "OFF",
                 Math.toDegrees(headingErrorRadians));
         telemetry.addData("Drift correction", translationCorrectionActive ? "ON" : "OFF");

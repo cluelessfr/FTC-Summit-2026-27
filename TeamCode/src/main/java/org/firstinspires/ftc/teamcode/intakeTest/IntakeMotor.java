@@ -10,32 +10,57 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 /** Shared intake test controls; update once per loop without blocking the drivetrain. */
 public class IntakeMotor {
 
+    private static final double TRIGGER_THRESHOLD = 0.5;
     private final DcMotorEx intakeMotor;
-    private boolean intakeRunning = false;
-    private boolean lastPress = false;
+    private final DcMotorEx transferMotor;
+    private boolean running = false;
+
+    private int direction = 1;
+    private boolean lastMotor = false;
+    private boolean lastDirection = false;
 
     public IntakeMotor(HardwareMap hardwareMap) {
         intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
-        intakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        transferMotor = hardwareMap.get(DcMotorEx.class, "transferMotor");
+        intakeMotor.setDirection(DcMotorSimple.Direction.FORWARD);
         intakeMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        transferMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         intakeMotor.setPower(0.0);
+        transferMotor.setPower(0.0);
     }
 
     public void update(Gamepad gamepad) {
-        if (gamepad.cross && !lastPress) {
-            intakeRunning = !intakeRunning;
+        if (gamepad.cross && !lastMotor) {
+            running = !running;
         }
-        lastPress = gamepad.cross;
+        lastMotor = gamepad.cross;
 
-        intakeMotor.setPower(intakeRunning ? 1 : 0.0);
+        boolean reversePressed = gamepad.right_trigger >= TRIGGER_THRESHOLD;
+        if (reversePressed && !lastDirection) {
+            direction = -direction;
+        }
+        lastDirection = reversePressed;
+        applyPower();
     }
 
     public void addTelemetry(Telemetry telemetry) {
-        telemetry.addData("Intake", "%s", intakeRunning ? "ON" : "OFF");
+        telemetry.addData("Intake & Transfer", running ? "ON" : "OFF");
+    }
+
+    public void start() {
+        running = true;
+        applyPower();
     }
 
     public void stop() {
-        intakeRunning = false;
-        intakeMotor.setPower(0.0);
+        running = false;
+        applyPower();
+    }
+
+    private void applyPower() {
+        double power = running ? direction : 0.0;
+        intakeMotor.setPower(power);
+        transferMotor.setPower(power);
     }
 }

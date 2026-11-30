@@ -17,7 +17,7 @@ public class IntakeMotorANDIntakeServo extends LinearOpMode {
         IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
         try {
             telemetry.addLine("Gamepad 1 servos: X 0.45 / 0.37; Y 0.52 / 0.00; hold D-pad left/right to adjust.");
-            telemetry.addLine("Gamepad 1 intake: A on/off; B reverse; 100% power when on.");
+            telemetry.addLine("Gamepad 1: A toggles intake and transfer. Right trigger reverses both.");
             telemetry.update();
             waitForStart();
 

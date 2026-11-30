@@ -10,53 +10,34 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class IntakeServos {
 
     private final Servo SERVO_1;
-    private static final double POSITION_STEP = 0.01;
-    private static final double REPEAT_INTERVAL_MS = 100.0;
-    private final ElapsedTime adjustmentTimer = new ElapsedTime();
-    private int lastAdjustment = 0;
-    private boolean lastX = false;
-    private boolean nextXPositionIs045 = true;
-    private boolean lastY = false;
-    private boolean nextYPositionIs052 = true;
-    private final double fullyBack = 0.07;
+    private boolean lastSquare = false;
+    private boolean lastTriangle = false;
+    private final double fullyBack = 0.63;
+    private final double fullExtension = 0.21;
+    private double nectarHeight = 0.34;
+    private double pollenHeight = 0.31;
 
     public IntakeServos(HardwareMap hardwareMap) {
         String servo_1_name = "intakeServo";
         SERVO_1 = hardwareMap.get(Servo.class, servo_1_name);
-        SERVO_1.setPosition(fullyBack);
+        SERVO_1.setPosition(pollenHeight);
     }
 
     public void update(Gamepad gamepad) {
-        boolean xPressed = gamepad.x && !lastX;
-        boolean yPressed = gamepad.y && !lastY;
-        lastX = gamepad.x;
-        lastY = gamepad.y;
-
-        if (yPressed) {
-            SERVO_1.setPosition(fullyBack);
-            nextYPositionIs052 = !nextYPositionIs052;
-            lastAdjustment = 0;
-            return;
+        if (gamepad.square && !lastSquare) {
+            SERVO_1.setPosition(fullExtension);
         }
+        lastSquare = gamepad.square;
 
-        if (xPressed) {
-            double nectarHeight = 0.17;
-            double pollenHeight = 0.27;
-            double position = nextXPositionIs045 ? nectarHeight : pollenHeight;
-            SERVO_1.setPosition(position);
-            nextXPositionIs045 = !nextXPositionIs045;
-            lastAdjustment = 0;
-            return;
+        if (gamepad.triangle && !lastTriangle) {
+            if (SERVO_1.getPosition() == pollenHeight) {
+                SERVO_1.setPosition(nectarHeight);
+            }
+            else {
+                SERVO_1.setPosition(pollenHeight);
+            }
         }
-
-        int adjustment = (gamepad.dpad_right ? 1 : 0) - (gamepad.dpad_left ? 1 : 0);
-        if (adjustment != 0 && (adjustment != lastAdjustment
-                || adjustmentTimer.milliseconds() >= REPEAT_INTERVAL_MS)) {
-            double change = adjustment * POSITION_STEP;
-            SERVO_1.setPosition(Math.max(0.0, Math.min(1.0, SERVO_1.getPosition() + change)));
-            adjustmentTimer.reset();
-        }
-        lastAdjustment = adjustment;
+        lastTriangle = gamepad.triangle;
     }
 
     public void addTelemetry(Telemetry telemetry) {
