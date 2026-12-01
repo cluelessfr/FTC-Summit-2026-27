@@ -58,7 +58,7 @@ public class FieldCentricDrive {
         backLeft = hardwareMap.get(DcMotorEx.class, BACK_LEFT_NAME);
         backRight = hardwareMap.get(DcMotorEx.class, BACK_RIGHT_NAME);
         this.pinpoint = pinpoint;
-        // Standalone TeleOp starts facing the red wall. Auto handoff keeps the established field axes.
+        // Standalone TeleOp starts facing the blue wall. Auto handoff keeps the established field axes.
         headingOffsetRadians = pinpoint.hasRestoredAutonomousPose()
                 ? 0.0 : InitializePinpoint.DEFAULT_FIELD_HEADING_RADIANS;
 

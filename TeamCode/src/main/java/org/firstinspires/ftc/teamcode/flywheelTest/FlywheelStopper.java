@@ -24,10 +24,7 @@ public class FlywheelStopper {
     }
 
     public void update(Gamepad gamepad) {
-        if (gamepad.circle && !lastCircle) {
-            setOpen(!open);
-        }
-        lastCircle = gamepad.circle;
+        setOpen(gamepad.circle);
     }
 
     public void addTelemetry(Telemetry telemetry) {

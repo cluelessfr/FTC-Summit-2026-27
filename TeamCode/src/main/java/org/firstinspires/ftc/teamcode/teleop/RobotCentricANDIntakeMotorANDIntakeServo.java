@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.teleop;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.driveTrain.RobotCentricDrive;
@@ -7,6 +8,7 @@ import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 
 /** Runs the shared drivetrain and intake controllers in one TeleOp loop. */
+@Disabled
 @TeleOp(name = "Robot Centric Drive + Intake Motor + Intake Servos + Single ONLY", group = "Intake Test")
 public class RobotCentricANDIntakeMotorANDIntakeServo extends LinearOpMode {
     @Override

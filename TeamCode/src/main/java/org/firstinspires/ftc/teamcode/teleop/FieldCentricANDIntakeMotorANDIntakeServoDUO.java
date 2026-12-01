@@ -9,7 +9,7 @@ import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 
 /** Runs the shared drivetrain and intake controllers in one TeleOp loop. */
-@TeleOp(name = "Field Centric Drive + Intake Motor + Intake Servos + Duo ONLY", group = "Intake Test")
+@TeleOp(name = "Field Centric Drive + Intake Motor + Intake Servos + Duo ONLY", group = "Duo Combined Teleop")
 public class FieldCentricANDIntakeMotorANDIntakeServoDUO extends LinearOpMode {
 
     @Override

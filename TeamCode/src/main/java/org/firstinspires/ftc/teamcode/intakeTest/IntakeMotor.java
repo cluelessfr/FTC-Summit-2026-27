@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 /** Shared intake test controls; update once per loop without blocking the drivetrain. */
 public class IntakeMotor {
@@ -46,6 +47,7 @@ public class IntakeMotor {
 
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Intake & Transfer", running ? "ON" : "OFF");
+        telemetry.addData("Intake current draw", "%.2f A", intakeMotor.getCurrent(CurrentUnit.AMPS));
     }
 
     public void start() {

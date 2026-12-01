@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.localization;
 
+import com.pedropathing.revhub.localizers.PinpointConfig;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
@@ -8,40 +9,55 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 import org.firstinspires.ftc.teamcode.pedroPathing.LatestPose;
+
+import java.util.OptionalDouble;
 
 public class InitializePinpoint {
 
-    public static final double DEFAULT_FIELD_HEADING_RADIANS = Math.PI;
+    public static final double DEFAULT_FIELD_HEADING_RADIANS = 0.0;
     public static final double FIELD_CENTER_INCHES = 72.0;
 
     private final GoBildaPinpointDriver pinpoint;
     private final boolean autonomousPoseRestored;
+    private final String defaultStartLabel;
+    private final double xPodOffsetMm;
+    private final double yPodOffsetMm;
     private long poseFrameId;
-    private static final String PINPOINT_NAME = "pinpoint";
-    private static final DistanceUnit DISTANCE_UNIT = DistanceUnit.MM;
-    private static final GoBildaPinpointDriver.GoBildaOdometryPods ENCODER_RESOLUTION = GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_SWINGARM_POD;
-    private static final GoBildaPinpointDriver.EncoderDirection X_POD_DIRECTION = GoBildaPinpointDriver.EncoderDirection.REVERSED;
-    private static final GoBildaPinpointDriver.EncoderDirection Y_POD_DIRECTION = GoBildaPinpointDriver.EncoderDirection.FORWARD;
-    private static final double X_POD_OFFSET_MM = -159.5;
-    private static final double Y_POD_OFFSET_MM = -132.0;
 
     public InitializePinpoint(HardwareMap hardwareMap) {
-        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, PINPOINT_NAME);
+        this(hardwareMap, FIELD_CENTER_INCHES, FIELD_CENTER_INCHES);
+    }
 
-        pinpoint.setOffsets(X_POD_OFFSET_MM, Y_POD_OFFSET_MM, DISTANCE_UNIT);
-        pinpoint.setEncoderResolution(ENCODER_RESOLUTION);
-        pinpoint.setEncoderDirections(X_POD_DIRECTION, Y_POD_DIRECTION);
+    public InitializePinpoint(HardwareMap hardwareMap, double defaultXInches, double defaultYInches) {
+        PinpointConfig config = Constants.localizerConfig;
+        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, config.name.get());
+        defaultStartLabel = defaultXInches == FIELD_CENTER_INCHES && defaultYInches == FIELD_CENTER_INCHES
+                ? "FIELD CENTER" : "OPMODE DEFAULT";
+
+        DistanceUnit offsetUnits = config.offsetUnits.get();
+        xPodOffsetMm = DistanceUnit.MM.fromUnit(offsetUnits, config.xPodOffset.get());
+        yPodOffsetMm = DistanceUnit.MM.fromUnit(offsetUnits, config.yPodOffset.get());
+        pinpoint.setOffsets(xPodOffsetMm, yPodOffsetMm, DistanceUnit.MM);
+        OptionalDouble ticksPerUnit = config.ticksPerUnit.get();
+        if (ticksPerUnit.isPresent()) {
+            pinpoint.setEncoderResolution(ticksPerUnit.getAsDouble(), config.encoderResolutionUnit.get());
+        } else {
+            pinpoint.setEncoderResolution(config.podType.get());
+        }
+        pinpoint.setEncoderDirections(config.xPodDirection.get(), config.yPodDirection.get());
 
         autonomousPoseRestored = LatestPose.getHasPose();
         if (autonomousPoseRestored) {
-            pinpoint.setPosX(LatestPose.getX(), DistanceUnit.INCH);
-            pinpoint.setPosY(LatestPose.getY(), DistanceUnit.INCH);
+            DistanceUnit autoUnits = config.globalDistanceUnit.get();
+            pinpoint.setPosX(LatestPose.getX(), autoUnits);
+            pinpoint.setPosY(LatestPose.getY(), autoUnits);
             pinpoint.setHeading(LatestPose.getHeading(), AngleUnit.RADIANS);
             LatestPose.clearPose();
         } else {
-            pinpoint.setPosX(FIELD_CENTER_INCHES, DistanceUnit.INCH);
-            pinpoint.setPosY(FIELD_CENTER_INCHES, DistanceUnit.INCH);
+            pinpoint.setPosX(defaultXInches, DistanceUnit.INCH);
+            pinpoint.setPosY(defaultYInches, DistanceUnit.INCH);
             pinpoint.setHeading(DEFAULT_FIELD_HEADING_RADIANS, AngleUnit.RADIANS);
         }
 
@@ -92,11 +108,11 @@ public class InitializePinpoint {
     }
 
     public double getXPodOffset() {
-        return X_POD_OFFSET_MM;
+        return xPodOffsetMm;
     }
 
     public double getYPodOffset() {
-        return Y_POD_OFFSET_MM;
+        return yPodOffsetMm;
     }
 
     public void resetPositionAndIMU() {
@@ -106,7 +122,7 @@ public class InitializePinpoint {
 
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Pinpoint", "%s; start: %s", pinpoint.getDeviceStatus(),
-                autonomousPoseRestored ? "AUTO" : "FIELD CENTER");
+                autonomousPoseRestored ? "AUTO" : defaultStartLabel);
         telemetry.addData("Position X / Y (in)", "%.1f / %.1f", getXInches(), getYInches());
         telemetry.addData("Field heading (deg)", "%.1f", Math.toDegrees(getHeadingRadians()));
     }
