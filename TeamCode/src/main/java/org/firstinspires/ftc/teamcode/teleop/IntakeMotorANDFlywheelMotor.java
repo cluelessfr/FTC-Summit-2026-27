@@ -1,16 +1,12 @@
 package org.firstinspires.ftc.teamcode.teleop;
 
-import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import org.firstinspires.ftc.teamcode.driveTrain.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
-import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 
 /** Runs the shared drivetrain and intake controllers in one TeleOp loop. */
 
-@Disabled
 @TeleOp(name = "Intake Motor + Flywheel Motor ONLY", group = "Test")
 public class IntakeMotorANDFlywheelMotor extends LinearOpMode {
     @Override
