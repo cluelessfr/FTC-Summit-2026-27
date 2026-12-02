@@ -23,7 +23,7 @@ import java.util.List;
 
 /** Tracks the raised blue HIVE opening using the selected aiming source. */
 public final class PollenTrackingTurret {
-    private static final TrackingMode TRACKING_MODE = TrackingMode.LIMELIGHT_ONLY;
+    private static final TrackingMode TRACKING_MODE = TrackingMode.COMBINED;
     private enum TrackingMode { PINPOINT_ONLY, LIMELIGHT_ONLY, COMBINED }
     private static final int PIPELINE = 0;
     static final String SERVO_NAME = "pollenTurret";
@@ -45,7 +45,7 @@ public final class PollenTrackingTurret {
     private static final double SHAFT_ACCEL = 1800.0;
     private static final double SERVO_RESPONSE = 0.030;
     private static final double HOME_SETTLE_SECONDS = 0.65;
-    private static final double CAMERA_PITCH_UP = Math.toRadians(50.0);
+    private static final double CAMERA_PITCH_UP = Math.toRadians(77.5);
     private static final double CAMERA_YAW = 0;
     private static final Vector LENS_FROM_PIVOT = new Vector(-0.035, 0, 0.100);
     // Estimate from the photo-test geometry, translated to the current Pinpoint reference.
