@@ -47,7 +47,7 @@ public class IntakeMotor {
 
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Intake & Transfer", running ? "ON" : "OFF");
-        telemetry.addData("Intake current draw", "%.2f A", intakeMotor.getCurrent(CurrentUnit.AMPS));
+        telemetry.addData("Transfer current draw", "%.2f A", transferMotor.getCurrent(CurrentUnit.AMPS));
     }
 
     public void start() {

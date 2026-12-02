@@ -22,8 +22,8 @@ public class FlywheelMotor {
     private static final String YELLOW_JACKET_PROFILE_TAG = "goBILDA5202SeriesMotor";
     private static final double YELLOW_JACKET_TICKS_PER_REV = 28;
     private static final double YELLOW_JACKET_MAX_RPM = 6000;
-    // Mechanical ratio from the configured motor output shaft to the flywheel.
-    private static final double FLYWHEEL_REVOLUTIONS_PER_MOTOR_REVOLUTION = 1.0;
+    // The external 2:1 reduction gives one flywheel turn per two motor output shaft turns.
+    private static final double FLYWHEEL_REVOLUTIONS_PER_MOTOR_REVOLUTION = 0.5;
     private final DcMotorEx flywheelMotor;
     private final boolean adjustablePower;
     private final boolean velocityControl;
