@@ -4,9 +4,6 @@ import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes.FiducialResult;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.PwmControl.PwmRange;
-import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -20,22 +17,15 @@ import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Objects;
 
-/** Tracks the raised blue HIVE opening using the selected aiming source. */
-public final class PollenTrackingTurret {
+/** Tracks the raised HIVE opening for the selected alliance. */
+public final class PollenTurret {
     private static final TrackingMode TRACKING_MODE = TrackingMode.COMBINED;
     private enum TrackingMode { PINPOINT_ONLY, LIMELIGHT_ONLY, COMBINED }
     private static final int PIPELINE = 0;
-    static final String SERVO_NAME = "pollenTurret";
-    static final Servo.Direction SERVO_DIRECTION = Servo.Direction.FORWARD;
-    static final double HOME = 0.5;
-    // goBILDA 2000-0025-0003 in default positional mode.
-    static final PwmRange SERVO_PWM_RANGE = new PwmRange(500, 2500, 20_000);
-    private static final double SHAFT_DEGREES_PER_MICROSECOND = 0.15;
-    private static final double GEAR_RATIO = 5.4 / 3.5; // Turret output degrees per servo input degree.
-    static final double DEGREES_PER_SERVO_UNIT = (SERVO_PWM_RANGE.usPulseUpper - SERVO_PWM_RANGE.usPulseLower)
-            * SHAFT_DEGREES_PER_MICROSECOND * GEAR_RATIO;
-    static final double TRAVEL_DEGREES = DEGREES_PER_SERVO_UNIT / 2.0;
+    private static final TurretServo.Calibration SERVO_CALIBRATION = TurretServo.POLLEN;
+    static final double TRAVEL_DEGREES = SERVO_CALIBRATION.angleForPosition(0.0);
     private static final double WRAP_MARGIN_DEGREES = 12.0;
     private static final double WRAP_STEADY_MARGIN_DEGREES = 0.25;
     private static final double WRAP_STEADY_SECONDS = 0.30;
@@ -70,10 +60,31 @@ public final class PollenTrackingTurret {
 
     enum Source { HOLD, LIMELIGHT, LIMELIGHT_LAST_TAG, PINPOINT_LAST_TAG, PINPOINT_MAP }
 
-    private final Servo servo;
+    public enum Alliance {
+        BLUE(BLUE_HIVE_X_INCHES, 38, 38),
+        RED(2 * InitializePinpoint.FIELD_CENTER_INCHES - BLUE_HIVE_X_INCHES, 30, 34);
+
+        private final double hiveXInches;
+        private final int firstTagId;
+        private final int firstAudienceTagId;
+
+        Alliance(double hiveXInches, int firstTagId, int firstAudienceTagId) {
+            this.hiveXInches = hiveXInches;
+            this.firstTagId = firstTagId;
+            this.firstAudienceTagId = firstAudienceTagId;
+        }
+
+        Vector mapOpening(boolean audience) {
+            return new Vector(DistanceUnit.METER.fromInches(hiveXInches),
+                    DistanceUnit.METER.fromInches(openingYInches(audience)), OPENING_HEIGHT);
+        }
+    }
+
+    private final TurretServo servo;
     private final Limelight3A camera;
     private final InitializePinpoint pinpoint;
-    private final Tracker tracker = new Tracker();
+    private final Alliance alliance;
+    private final Tracker tracker;
     private long frameId;
     private boolean cameraRelative;
     private double homeStarted;
@@ -85,19 +96,17 @@ public final class PollenTrackingTurret {
     private double nextDiagnosticTime;
     private Source loggedSource;
 
-    public PollenTrackingTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint) {
-        this.pinpoint = pinpoint;
-        servo = initializeServo(hardwareMap);
-        homeStarted = System.nanoTime() * 1e-9;
-        camera = TRACKING_MODE == TrackingMode.PINPOINT_ONLY ? null : hardwareMap.tryGet(Limelight3A.class, "limelight");
+    public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint) {
+        this(hardwareMap, pinpoint, Alliance.BLUE);
     }
 
-    static Servo initializeServo(HardwareMap hardwareMap) {
-        ServoImplEx servo = hardwareMap.get(ServoImplEx.class, SERVO_NAME);
-        servo.setPwmRange(SERVO_PWM_RANGE);
-        servo.setDirection(SERVO_DIRECTION);
-        servo.setPosition(HOME);
-        return servo;
+    public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint, Alliance alliance) {
+        this.pinpoint = pinpoint;
+        this.alliance = Objects.requireNonNull(alliance, "alliance");
+        tracker = new Tracker(alliance);
+        servo = new TurretServo(hardwareMap, SERVO_CALIBRATION);
+        homeStarted = System.nanoTime() * 1e-9;
+        camera = TRACKING_MODE == TrackingMode.PINPOINT_ONLY ? null : hardwareMap.tryGet(Limelight3A.class, "limelight");
     }
 
     public void start() {
@@ -138,8 +147,7 @@ public final class PollenTrackingTurret {
         readCamera(now);
         if (cameraRelative) tracker.stepCameraOnly(now);
         else tracker.step(now, current);
-        double position = servoPosition(tracker.command);
-        if (Math.abs(position - servo.getPosition()) >= 0.0001) servo.setPosition(position);
+        servo.setAngleDegrees(tracker.command);
         logTracking(now, current);
     }
 
@@ -209,21 +217,21 @@ public final class PollenTrackingTurret {
         return staleMs >= 0 && captureMs >= 0 && targetingMs >= 0 && total <= 150 ? total : Double.NaN;
     }
 
-    private static Observation readTag(FiducialResult tag, Pose pose, double turretDegrees) {
+    private Observation readTag(FiducialResult tag, Pose pose, double turretDegrees) {
         if (tag == null) return null;
         int id = tag.getFiducialId();
         Pose3D cameraPose = tag.getTargetPoseCameraSpace();
         if (cameraPose == null || cameraPose.getPosition() == null || cameraPose.getOrientation() == null) return null;
         Position position = cameraPose.getPosition().toUnit(DistanceUnit.METER);
         YawPitchRollAngles angles = cameraPose.getOrientation();
-        return projectTag(id, new Vector(position.x, position.y, position.z),
+        return projectTag(alliance, id, new Vector(position.x, position.y, position.z),
                 angles.getYaw(AngleUnit.RADIANS), angles.getPitch(AngleUnit.RADIANS),
                 angles.getRoll(AngleUnit.RADIANS), pose, turretDegrees);
     }
 
-    static Observation projectTag(int id, Vector tag, double yaw, double pitch, double roll,
+    static Observation projectTag(Alliance alliance, int id, Vector tag, double yaw, double pitch, double roll,
                                   Pose pose, double turretDegrees) {
-        int index = id - 38;
+        int index = id - alliance.firstTagId;
         if (index < 0 || index >= 8 || !tag.valid() || tag.z <= 0.15 || tag.z > 4.5) return null;
         Vector down = new Vector(0, 1, 0).rotate(yaw, pitch, roll);
         Vector inward = new Vector(0, 0, 1).rotate(yaw, pitch, roll);
@@ -234,7 +242,7 @@ public final class PollenTrackingTurret {
                 && inwardUp >= 0.60 && inward.dot(tag) > 0)) return null;
 
         boolean tagCellUp = downUp > 0;
-        boolean tagOnAudienceCell = index < 4;
+        boolean tagOnAudienceCell = id >= alliance.firstAudienceTagId && id < alliance.firstAudienceTagId + 4;
         boolean audience = tagOnAudienceCell == tagCellUp;
         double alongDown = tagCellUp ? UP_TAG_TO_OPENING_Y : DOWN_TAG_TO_OPENING_Y;
         double up = tagCellUp ? UP_TAG_TO_OPENING_Z : DOWN_TAG_TO_OPENING_Z;
@@ -264,21 +272,21 @@ public final class PollenTrackingTurret {
     }
 
     public double getMappedOpeningDistanceInches(double robotXInches, double robotYInches) {
-        return mappedOpeningDistanceInches(robotXInches, robotYInches, Boolean.TRUE.equals(tracker.row));
+        return mappedOpeningDistanceInches(alliance, robotXInches, robotYInches, Boolean.TRUE.equals(tracker.row));
     }
 
-    static double mappedOpeningDistanceInches(double robotXInches, double robotYInches, boolean audience) {
-        double openingY = audience ? BLUE_AUDIENCE_Y_INCHES : BLUE_OPPOSITE_Y_INCHES;
-        return Math.hypot(BLUE_HIVE_X_INCHES - robotXInches, openingY - robotYInches);
+    static double mappedOpeningDistanceInches(Alliance alliance, double robotXInches, double robotYInches,
+                                              boolean audience) {
+        return Math.hypot(alliance.hiveXInches - robotXInches, openingYInches(audience) - robotYInches);
     }
 
     public void addTelemetry(Telemetry telemetry) {
         boolean cameraOnly = cameraRelative;
-        telemetry.addData("POLLEN target", "BLUE / %s / %s", TRACKING_MODE, tracker.source);
+        telemetry.addData("POLLEN target", "%s / %s / %s", alliance, TRACKING_MODE, tracker.source);
         telemetry.addData("Aim command", "%.1f / %.1f deg%s", tracker.command, tracker.goal,
                 tracker.source == Source.HOLD ? "" : tracker.wrapping ? " (wrapping)"
                         : tracker.atLimit ? " (travel limit)" : "");
-        telemetry.addData("Servo command", "%.3f", servoPosition(tracker.command));
+        telemetry.addData("Servo command", "%.3f", SERVO_CALIBRATION.positionForAngle(tracker.command));
         telemetry.addData("HIVE opening", tracker.row == null ? "Unknown"
                 : tracker.row ? "Audience" : "Opposite");
         if (tracker.aim != null && tracker.source != Source.HOLD) {
@@ -293,7 +301,7 @@ public final class PollenTrackingTurret {
             telemetry.addData("Accepted tag", "%d | %.0f ms ago", tracker.accepted.id, ageMs);
             telemetry.addData("Vision aim error", "%+.1f deg", tracker.accepted.error);
             if (!cameraOnly) {
-                Vector map = mapOpening(tracker.accepted.audience);
+                Vector map = alliance.mapOpening(tracker.accepted.audience);
                 telemetry.addData("Vision vs map X / Y (in)", "%+.1f / %+.1f",
                         DistanceUnit.METER.toInches(tracker.accepted.point.x - map.x),
                         DistanceUnit.METER.toInches(tracker.accepted.point.y - map.y));
@@ -308,7 +316,7 @@ public final class PollenTrackingTurret {
         loggedSource = tracker.source;
         Vector aim = tracker.aim;
         Observation accepted = tracker.accepted;
-        Vector map = accepted == null || cameraRelative ? null : mapOpening(accepted.audience);
+        Vector map = accepted == null || cameraRelative ? null : alliance.mapOpening(accepted.audience);
         RobotLog.ii("PollenTracking", "%.3fs mode=%s source=%s cell=%s poseIn=(%.2f,%.2f) headingDeg=%.2f "
                         + "servo=%.4f commandDeg=%.2f goalDeg=%.2f wrap=%b limit=%b aimIn=(%.2f,%.2f) "
                         + "frame=%s tags=%d captureMs=%.1f acceptedId=%d acceptedAgeMs=%.1f residualIn=(%.2f,%.2f)",
@@ -316,7 +324,8 @@ public final class PollenTrackingTurret {
                 pose == null ? Double.NaN : DistanceUnit.METER.toInches(pose.x),
                 pose == null ? Double.NaN : DistanceUnit.METER.toInches(pose.y),
                 pose == null ? Double.NaN : Math.toDegrees(pose.heading),
-                servoPosition(tracker.command), tracker.command, tracker.goal, tracker.wrapping, tracker.atLimit,
+                SERVO_CALIBRATION.positionForAngle(tracker.command), tracker.command, tracker.goal,
+                tracker.wrapping, tracker.atLimit,
                 aim == null ? Double.NaN : DistanceUnit.METER.toInches(aim.x),
                 aim == null ? Double.NaN : DistanceUnit.METER.toInches(aim.y),
                 frameStatus, rawTags, captureAge, accepted == null ? -1 : accepted.id,
@@ -329,10 +338,8 @@ public final class PollenTrackingTurret {
         if (camera != null) camera.stop();
     }
 
-    static Vector mapOpening(boolean audience) {
-        return new Vector(DistanceUnit.METER.fromInches(BLUE_HIVE_X_INCHES),
-                DistanceUnit.METER.fromInches(audience ? BLUE_AUDIENCE_Y_INCHES : BLUE_OPPOSITE_Y_INCHES),
-                OPENING_HEIGHT);
+    private static double openingYInches(boolean audience) {
+        return audience ? BLUE_AUDIENCE_Y_INCHES : BLUE_OPPOSITE_Y_INCHES;
     }
 
     static Vector turretPivotOffset(double leftMm, double backMm) {
@@ -340,17 +347,8 @@ public final class PollenTrackingTurret {
         return new Vector(-backMm / 1000.0, leftMm / 1000.0, 0.21873);
     }
 
-    static double servoPosition(double turretDegrees) {
-        return clamp(HOME - turretDegrees / DEGREES_PER_SERVO_UNIT, 0.0, 1.0);
-    }
-
-    static double commandedPulseMicros(double position) {
-        double fraction = SERVO_DIRECTION == Servo.Direction.FORWARD ? position : 1.0 - position;
-        return SERVO_PWM_RANGE.usPulseLower
-                + fraction * (SERVO_PWM_RANGE.usPulseUpper - SERVO_PWM_RANGE.usPulseLower);
-    }
-
     static final class Tracker {
+        private final Alliance alliance;
         private final ArrayDeque<Sample> history = new ArrayDeque<>();
         Boolean row;
         Observation accepted;
@@ -372,6 +370,10 @@ public final class PollenTrackingTurret {
         private boolean nearOpening;
         boolean atLimit;
         Source source = Source.HOLD;
+
+        Tracker(Alliance alliance) {
+            this.alliance = alliance;
+        }
 
         void clearTarget() {
             row = null;
@@ -479,14 +481,14 @@ public final class PollenTrackingTurret {
             // Before a vision lock only, use the half of the field the robot occupies.
             if (accepted == null && Math.abs(pose.y - CENTER) > 0.0508) selectOpening(pose.y < CENTER);
             Vector pivot = pose.toField(PIVOT);
-            Vector hinge = new Vector(mapOpening(true).x, CENTER, 0);
+            Vector hinge = new Vector(DistanceUnit.METER.fromInches(alliance.hiveXInches), CENTER, 0);
             nearHinge = hinge.distance(pivot) < (nearHinge ? 0.60 : 0.45);
             double age = now - acceptedAt;
             if (row == null || (nearHinge && age > VISION_LOSS_SECONDS)) {
                 hold();
                 return;
             }
-            Vector target = mapOpening(row);
+            Vector target = alliance.mapOpening(row);
             source = Source.PINPOINT_MAP;
             // Keep the same corrected field point for the sweep while recomputing its bearing.
             if (visionOpening != null && (age <= REMEMBER_SECONDS || wrapping)) {
@@ -547,8 +549,8 @@ public final class PollenTrackingTurret {
                 }
                 return;
             }
-            double acceleration = SHAFT_ACCEL * GEAR_RATIO;
-            double desiredSpeed = Math.copySign(Math.min(SHAFT_SPEED * GEAR_RATIO,
+            double acceleration = SHAFT_ACCEL * SERVO_CALIBRATION.gearRatio;
+            double desiredSpeed = Math.copySign(Math.min(SHAFT_SPEED * SERVO_CALIBRATION.gearRatio,
                     Math.sqrt(2 * acceleration * Math.abs(error))), error);
             double nextSpeed = speed + clamp(desiredSpeed - speed, -acceleration * dt, acceleration * dt);
             double delta = (speed + nextSpeed) * 0.5 * dt;

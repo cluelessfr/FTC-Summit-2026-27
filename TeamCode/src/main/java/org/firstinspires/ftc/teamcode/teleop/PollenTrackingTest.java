@@ -9,10 +9,12 @@ import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelStopper;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
-import org.firstinspires.ftc.teamcode.turret.PollenTrackingTurret;
+import org.firstinspires.ftc.teamcode.turret.PollenTurret;
+import org.firstinspires.ftc.teamcode.turret.PollenTurret.Alliance;
 
 @TeleOp(name = "Pollen Tracking Test", group = "Test")
 public class PollenTrackingTest extends LinearOpMode {
+    private static final Alliance ALLIANCE = Alliance.BLUE;
     private static final double DEFAULT_X_INCHES = InitializePinpoint.FIELD_CENTER_INCHES;
     private static final double DEFAULT_Y_INCHES = InitializePinpoint.FIELD_CENTER_INCHES;
 
@@ -20,7 +22,7 @@ public class PollenTrackingTest extends LinearOpMode {
     public void runOpMode() {
         InitializePinpoint pinpoint = new InitializePinpoint(hardwareMap, DEFAULT_X_INCHES, DEFAULT_Y_INCHES);
         FieldCentricDrive drive = new FieldCentricDrive(hardwareMap, pinpoint);
-        PollenTrackingTurret turret = new PollenTrackingTurret(hardwareMap, pinpoint);
+        PollenTurret turret = new PollenTurret(hardwareMap, pinpoint, ALLIANCE);
         FlywheelMotor flywheelMotor = FlywheelMotor.forDistanceBasedRpm(hardwareMap);
         try {
             IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
@@ -28,7 +30,7 @@ public class PollenTrackingTest extends LinearOpMode {
             FlywheelStopper flywheelStopper = new FlywheelStopper(hardwareMap);
 
             while (opModeInInit()) {
-                telemetry.addData("Target HIVE", "BLUE");
+                telemetry.addData("Target HIVE", ALLIANCE);
                 if (pinpoint.hasRestoredAutonomousPose()) {
                     telemetry.addLine("Using saved Auto pose");
                 } else {

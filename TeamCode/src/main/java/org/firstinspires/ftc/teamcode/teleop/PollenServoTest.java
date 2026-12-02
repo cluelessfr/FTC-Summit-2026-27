@@ -1,20 +1,24 @@
-package org.firstinspires.ftc.teamcode.turret;
+package org.firstinspires.ftc.teamcode.teleop;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.Servo;
+
+import org.firstinspires.ftc.teamcode.turret.TurretServo;
 
 @TeleOp(name = "POLLEN Servo ONLY", group = "Test")
+@Disabled
 public class PollenServoTest extends LinearOpMode {
     private static final int POSITION_STEPS = 100;
 
     @Override
     public void runOpMode() {
-        Servo servo = PollenTrackingTurret.initializeServo(hardwareMap);
-        int step = (int) Math.round(PollenTrackingTurret.HOME * POSITION_STEPS);
+        TurretServo.Calibration calibration = TurretServo.POLLEN;
+        TurretServo servo = new TurretServo(hardwareMap, calibration);
+        int step = (int) Math.round(calibration.homePosition() * POSITION_STEPS);
 
         telemetry.addLine("GP1 D-pad left/right: one 0.01 step per press.");
-        telemetry.addData("Home command", "%.2f", PollenTrackingTurret.HOME);
+        telemetry.addData("Home command", "%.2f", calibration.homePosition());
         telemetry.update();
         waitForStart();
 
@@ -38,9 +42,9 @@ public class PollenServoTest extends LinearOpMode {
             }
 
             telemetry.addData("Servo command", "%.2f (%.0f us)", position,
-                    PollenTrackingTurret.commandedPulseMicros(position));
+                    calibration.pulseMicrosForPosition(position));
             telemetry.addData("Modeled turret angle", "%.1f deg",
-                    (PollenTrackingTurret.HOME - position) * PollenTrackingTurret.DEGREES_PER_SERVO_UNIT);
+                    calibration.angleForPosition(position));
             telemetry.update();
             idle();
         }

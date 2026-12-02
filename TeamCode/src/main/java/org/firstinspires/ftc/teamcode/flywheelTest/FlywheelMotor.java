@@ -52,7 +52,7 @@ public class FlywheelMotor {
     private FlywheelMotor(HardwareMap hardwareMap, boolean adjustablePower, boolean velocityControl) {
         this.adjustablePower = adjustablePower;
         this.velocityControl = velocityControl;
-        flywheelMotor = hardwareMap.get(DcMotorEx.class, "flywheelMotor");
+        flywheelMotor = hardwareMap.get(DcMotorEx.class, "pollenFlywheel");
         flywheelMotor.setDirection(DcMotorSimple.Direction.FORWARD);
         MotorConfigurationType motorType = flywheelMotor.getMotorType();
         if (velocityControl && YELLOW_JACKET_PROFILE_TAG.equals(motorType.getXmlTag())) {
