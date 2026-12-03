@@ -1,0 +1,39 @@
+
+            waitForStart();
+
+            while (opModeIsActive()) {
+
+                // Get detected yellow blobs
+                List<ColorBlobLocatorProcessor.Blob> blobs =
+                        colorLocator.getBlobs();
+
+                // Check whether Pollen is detected
+                boolean pollenDetected = !blobs.isEmpty();
+
+                // Count the number of blobs visible in the current frame
+                int pollenCount = blobs.size();
+
+                // Driver Station display
+                telemetry.addData(
+                        "Pollen Detected",
+                        pollenDetected ? "YES" : "NO"
+                );
+
+                telemetry.addData(
+                        "Pollen Count",
+                        pollenCount
+                );
+
+                telemetry.update();
+
+                sleep(30);
+            }
+
+        } finally {
+
+            if (visionPortal != null) {
+                visionPortal.close();
+            }
+        }
+    }
+}
