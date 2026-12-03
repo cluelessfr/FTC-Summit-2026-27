@@ -10,6 +10,8 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigu
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 public class FlywheelMotor {
     private static final double TRIGGER_THRESHOLD = 0.5;
@@ -25,6 +27,46 @@ public class FlywheelMotor {
     private static final double MAX_PLANNER_DISTANCE_INCHES = 89.84;
     private static final double RPM_INTERCEPT = 1928;
     private static final double RPM_PER_INCH = 10.74;
+    // Source: ftc bot shot heat map, Sheet1!A9:F18, 2026-12-02.
+    // Columns represent 1, 2, 3, and 4 balls, respectively.
+    public enum ShotZone {
+        A1, A2, A3, A4, A5, A6, B1, B2, B3, B4, B5, B6
+    }
+
+    public enum Alliance { BLUE, RED }
+    public enum HiveSide { BACK, AUDIENCE }
+
+    // FIRST FTC field coordinate system and BIOBUZZ manual sections 9.2, 9.4, 9.5.
+    // Origin: field center. +X toward audience; +Y from red wall to blue wall.
+    // Official tile letters A-F run red to blue; numbers 1-6 run audience to back.
+    // https://ftc-docs.firstinspires.org/en/latest/game_specific_resources/field_coordinate_system/field-coordinate-system.html
+    // https://ftc-resources.firstinspires.org/ftc/game/manual-09
+    // Sheet labels A1-B6 are NOT the official field tile labels.
+    private static final double TILE_INCHES = 24.0;
+    private static final double FIELD_HALF_INCHES = 3 * TILE_INCHES;
+    private static final double[][] ZONE_RPM = {
+            {2300, 2550, 2650, 2600}, // A1
+            {2250, 2350, 2450, 2500}, // A2
+            {2200, 2350, 2400, 2450}, // A3
+            {2250, 2350, 2450, 2500}, // A4
+            {2300, 2550, 2650, 2600}, // A5
+            {2500, 2750, 2700, 2800}, // A6
+            {Double.NaN, Double.NaN, Double.NaN, Double.NaN}, // B1: N/A
+            {2200, 2300, 2400, 2450}, // B2
+            {2150, 2300, 2350, 2400}, // B3: estimated
+            {2200, 2300, 2400, 2450}, // B4
+            {2250, 2500, 2600, 2550}, // B5: estimated
+            {2450, 2700, 2650, 2750}  // B6: estimated
+    };
+
+    // Tune using motor current logs at the actual operating RPM.
+    private static final double TWO_TO_THREE_AMPS = 4.25; // midpoint of 4.0-4.5 A gap
+    private static final double CURRENT_FILTER_SECONDS = 0.12;
+    private static final double ESTIMATOR_RPM_TOLERANCE = 100.0;
+    private static final long CURRENT_SETTLE_NANOS = 200_000_000L;
+    private static final long POWER_MODE_SETTLE_NANOS = 500_000_000L;
+    private static final long BALL_CONFIRM_NANOS = 150_000_000L;
+
     private static final String YELLOW_JACKET_PROFILE_TAG = "goBILDA5202SeriesMotor";
     private static final double YELLOW_JACKET_TICKS_PER_REV = 28;
     private static final double YELLOW_JACKET_MAX_RPM = 6000;
@@ -45,6 +87,23 @@ public class FlywheelMotor {
     private boolean velocityLimited;
     private long withinShotSpeedSince = -1;
     private boolean readyToFeed;
+
+    private ShotZone activeShotZone;
+    private Alliance alliance; // Must be supplied by the OpMode; no guessed alliance.
+    private HiveSide activeHiveSide;
+    private boolean coordinateMode;
+    private double fieldX = Double.NaN, fieldY = Double.NaN;
+    private int calibrationBallCount = 1;
+    private int estimatedBallCount = -1; // -1 means no valid estimate yet
+    private int candidateBallCount = -1;
+    private long candidateSince = -1;
+    private long currentStableSince = -1;
+    private long lastCurrentSample = -1;
+    private double lastEstimatorCommand = Double.NaN;
+    private double rawCurrentAmps = Double.NaN;
+    private double filteredCurrentAmps = Double.NaN;
+    private boolean ballEstimateFresh;
+
 
     public FlywheelMotor(HardwareMap hardwareMap) {
         this(hardwareMap, false);
@@ -98,6 +157,7 @@ public class FlywheelMotor {
         updateTrigger(gamepad);
         if (adjustablePower) updateSelectedPower(gamepad);
         applyOutput();
+        updateBallEstimate();
     }
 
     public void updateForDistance(Gamepad gamepad, double distanceInches, boolean stopperOpen) {
@@ -105,11 +165,147 @@ public class FlywheelMotor {
     }
 
     public void updateForRpm(Gamepad gamepad, double rpm, boolean stopperOpen) {
+        activeShotZone = null;
+        coordinateMode = false;
+        activeHiveSide = null;
         updateTrigger(gamepad);
+        applyRpmRequest(gamepad, rpm, stopperOpen);
+    }
+
+    /**
+     * Heat-map control. The caller supplies the field zone (A1-B6).
+     * Use forEncoderRpm() or forDistanceBasedRpm() to construct this instance.
+     * Uses the spreadsheet RPM plus the existing stopper-open boost when feeding.
+     * This method takes an already normalized blue-back calibration zone.
+     */
+    public void updateForZone(Gamepad gamepad, ShotZone zone, boolean stopperOpen) {
+        if (!velocityControl) {
+            throw new IllegalStateException("Zone control requires encoder RPM mode.");
+        }
+        coordinateMode = false;
+        activeHiveSide = null;
+        updateZoneRequest(gamepad, zone, stopperOpen);
+    }
+
+    private void updateZoneRequest(Gamepad gamepad, ShotZone zone, boolean stopperOpen) {
+        if (!velocityControl) {
+            throw new IllegalStateException("Zone control requires encoder RPM mode.");
+        }
+        updateTrigger(gamepad);
+        activeShotZone = zone;
+        // Keep the last confirmed estimate during speed changes.
+        // With zero balls or no estimate yet, use the one-ball row for pre-spin.
+        calibrationBallCount = Math.max(1, estimatedBallCount);
+        applyRpmRequest(gamepad, rpmForZone(zone, calibrationBallCount), stopperOpen);
+    }
+
+    /** Returns NaN for an unknown/unmeasured zone or invalid ball count. */
+    public static double rpmForZone(ShotZone zone, int ballCount) {
+        if (zone == null || ballCount < 0 || ballCount > 4) return Double.NaN;
+        return ZONE_RPM[zone.ordinal()][Math.max(1, ballCount) - 1];
+    }
+
+    /** Set from the OpMode's existing alliance selection. */
+    public void setAlliance(Alliance alliance) {
+        this.alliance = alliance;
+    }
+
+    public Alliance getAlliance() { return alliance; }
+    public ShotZone getActiveShotZone() { return activeShotZone; }
+
+    private static boolean isOnField(double x, double y) {
+        return Double.isFinite(x) && Double.isFinite(y)
+                && Math.abs(x) <= FIELD_HALF_INCHES && Math.abs(y) <= FIELD_HALF_INCHES;
+    }
+
+    // Index 0..5: official columns A..F, red to blue.
+    private static int officialColumn(double y) {
+        return Math.min(5, (int) Math.floor((y + FIELD_HALF_INCHES) / TILE_INCHES));
+    }
+
+    // Index 0..5: official rows 1..6, audience to back.
+    private static int officialRow(double x) {
+        return Math.min(5, (int) Math.floor((FIELD_HALF_INCHES - x) / TILE_INCHES));
+    }
+
+    /** Official BIOBUZZ tile identifier, not the spreadsheet calibration identifier. */
+    public static String officialTileForCoordinates(double xInches, double yInches) {
+        if (!isOnField(xInches, yInches)) return null;
+        return String.valueOf((char) ('A' + officialColumn(yInches)))
+                + (officialRow(xInches) + 1);
+    }
+
+    /**
+     * Convert the actual official field coordinates to a blue-back equivalent.
+     * From the audience: red left, blue right, back at the top.
+     * Sheet mapping (blue back): F6 -> A1, E6 -> A2, ... A6 -> A6;
+     * F5 -> B1, E5 -> B2, ... A5 -> B6.
+     * Red target reflects Y; audience target reflects X.
+     * Coordinates on an exact seam are assigned after reflection, consistently
+     * toward the higher numbered official row/column in the normalized frame.
+     */
+    public static ShotZone zoneForCoordinates(double xInches, double yInches,
+                                              Alliance alliance, HiveSide side) {
+        if (alliance == null || side == null || !isOnField(xInches, yInches)) return null;
+        double blueBackX = side == HiveSide.AUDIENCE ? -xInches : xInches;
+        double blueBackY = alliance == Alliance.RED ? -yInches : yInches;
+        int row = officialRow(blueBackX);
+        int column = officialColumn(blueBackY);
+        if (row < 4) return null; // Only the two measured strips.
+        int strip = 5 - row; // official row 6 -> A, row 5 -> B
+        int number = 5 - column; // official F -> 1, A -> 6
+        return ShotZone.values()[strip * 6 + number];
+    }
+
+    public static double rpmForCoordinates(double xInches, double yInches,
+                                           Alliance alliance, HiveSide side, int balls) {
+        return rpmForZone(zoneForCoordinates(xInches, yInches, alliance, side), balls);
+    }
+
+    /** Call once per loop using the existing odometry and currently targeted cell. */
+    public void updateForCoordinates(Gamepad gamepad, double xInches, double yInches,
+                                     HiveSide side, boolean stopperOpen) {
+        coordinateMode = true;
+        fieldX = xInches;
+        fieldY = yInches;
+        activeHiveSide = side;
+        updateZoneRequest(gamepad, zoneForCoordinates(xInches, yInches, alliance, side), stopperOpen);
+    }
+
+    /** Convenience overload if alliance is already available in the OpMode. */
+    public void updateForCoordinates(Gamepad gamepad, double xInches, double yInches,
+                                     Alliance alliance, HiveSide side, boolean stopperOpen) {
+        setAlliance(alliance);
+        updateForCoordinates(gamepad, xInches, yInches, side, stopperOpen);
+    }
+
+    /** Reads inches from the shared Pinpoint pose; caller owns the update.
+     * Pose must already be initialized in the official absolute field frame.
+     */
+    public void updateForCoordinates(Gamepad gamepad, Pose2D pose,
+                                     HiveSide side, boolean stopperOpen) {
+        updateForCoordinates(gamepad,
+                pose == null ? Double.NaN : pose.getX(DistanceUnit.INCH),
+                pose == null ? Double.NaN : pose.getY(DistanceUnit.INCH), side, stopperOpen);
+    }
+
+    public void updateForCoordinates(Gamepad gamepad, Pose2D pose, Alliance alliance,
+                                     HiveSide side, boolean stopperOpen) {
+        setAlliance(alliance);
+        updateForCoordinates(gamepad, pose, side, stopperOpen);
+    }
+
+    private void applyRpmRequest(Gamepad gamepad, double rpm, boolean stopperOpen) {
         fullShotSpeed = gamepad.circle;
+        double previousTargetRpm = targetRpm;
         targetRpm = fullShotSpeed && stopperOpen && rpm > 0
                 ? Math.min(MAX_SHOT_RPM, rpm + OPEN_STOPPER_BOOST_RPM) : rpm;
+        if (Double.compare(previousTargetRpm, targetRpm) != 0) {
+            withinShotSpeedSince = -1;
+            readyToFeed = false;
+        }
         applyOutput();
+        updateBallEstimate();
         boolean canFeed = fullShotSpeed && flywheelRunning && hasValidMotorProfile() && !velocityLimited
                 && targetRpm > FEED_RPM_RELEASE_TOLERANCE;
         double tolerance = readyToFeed ? FEED_RPM_RELEASE_TOLERANCE : FEED_RPM_TOLERANCE;
@@ -120,6 +316,94 @@ public class FlywheelMotor {
             long now = System.nanoTime();
             if (withinShotSpeedSince == -1) withinShotSpeedSince = now;
             readyToFeed = now - withinShotSpeedSince >= FEED_SETTLE_NANOS;
+        }
+    }
+
+    /**
+     * Current thresholds from team measurements.
+     * 4.25 A is a provisional boundary between two and three balls.
+     */
+    public static int estimateBallsFromCurrent(double amps) {
+        if (!Double.isFinite(amps) || amps < 0) return -1;
+        if (amps < 2.0) return 0;
+        if (amps < 3.5) return 1;
+        if (amps < TWO_TO_THREE_AMPS) return 2;
+        if (amps < 5.0) return 3;
+        return 4;
+    }
+
+    /** Last confirmed estimate; -1 if unavailable. */
+    public int getEstimatedBallCount() {
+        return estimatedBallCount;
+    }
+
+    /** True only after the current operating point has settled and been confirmed. */
+    public boolean isBallEstimateFresh() {
+        return ballEstimateFresh;
+    }
+
+    public double getFilteredCurrentAmps() {
+        return filteredCurrentAmps;
+    }
+
+    private void resetCurrentWindow() {
+        currentStableSince = -1;
+        lastCurrentSample = -1;
+        filteredCurrentAmps = Double.NaN;
+        candidateBallCount = -1;
+        candidateSince = -1;
+        ballEstimateFresh = false;
+    }
+
+    private void updateBallEstimate() {
+        rawCurrentAmps = flywheelMotor.getCurrent(CurrentUnit.AMPS);
+        double command = velocityControl ? commandedTicksPerSecond : flywheelMotor.getPower();
+        if (!flywheelRunning || command <= 0) {
+            resetCurrentWindow();
+            estimatedBallCount = -1;
+            lastEstimatorCommand = Double.NaN;
+            return;
+        }
+
+        if (Double.compare(command, lastEstimatorCommand) != 0) {
+            resetCurrentWindow();
+            lastEstimatorCommand = command;
+        }
+
+        // Ignore startup/speed-change load, rather than counting it as balls.
+        boolean speedStable = !velocityControl || (hasValidMotorProfile()
+                && !velocityLimited
+                && Math.abs(toFlywheelRpm(flywheelMotor.getVelocity())
+                - toFlywheelRpm(commandedTicksPerSecond)) <= ESTIMATOR_RPM_TOLERANCE);
+        if (!speedStable || !Double.isFinite(rawCurrentAmps) || rawCurrentAmps < 0) {
+            resetCurrentWindow();
+            return;
+        }
+
+        long now = System.nanoTime();
+        if (currentStableSince < 0) currentStableSince = now;
+        long settleTime = velocityControl ? CURRENT_SETTLE_NANOS : POWER_MODE_SETTLE_NANOS;
+        if (now - currentStableSince < settleTime) return;
+
+        if (lastCurrentSample < 0) {
+            filteredCurrentAmps = rawCurrentAmps;
+        } else {
+            double dt = (now - lastCurrentSample) / 1e9;
+            double alpha = 1.0 - Math.exp(-dt / CURRENT_FILTER_SECONDS);
+            filteredCurrentAmps += alpha * (rawCurrentAmps - filteredCurrentAmps);
+        }
+        lastCurrentSample = now;
+
+        int candidate = estimateBallsFromCurrent(filteredCurrentAmps);
+        if (candidate != candidateBallCount) {
+            candidateBallCount = candidate;
+            candidateSince = now;
+        }
+        if (now - candidateSince >= BALL_CONFIRM_NANOS) {
+            estimatedBallCount = candidateBallCount;
+            ballEstimateFresh = true;
+        } else {
+            ballEstimateFresh = false;
         }
     }
 
@@ -149,10 +433,26 @@ public class FlywheelMotor {
 
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addLine("Flywheel: left trigger toggles on/off.");
+        telemetry.addData("Flywheel current draw", "%.2f A", rawCurrentAmps);
+        telemetry.addData("Flywheel filtered current", Double.isFinite(filteredCurrentAmps)
+                ? String.format("%.2f A", filteredCurrentAmps) : "Settling");
+        telemetry.addData("Estimated balls", estimatedBallCount < 0 ? "Unknown"
+                : estimatedBallCount + (ballEstimateFresh ? "" : " (last confirmed)"));
+        if (coordinateMode) {
+            telemetry.addData("Flywheel field position (in)", "%.1f, %.1f", fieldX, fieldY);
+            telemetry.addData("Official field tile", officialTileForCoordinates(fieldX, fieldY));
+            telemetry.addData("Flywheel alliance", alliance == null ? "NOT SET" : alliance);
+            telemetry.addData("Target hive side", activeHiveSide == null ? "UNKNOWN" : activeHiveSide);
+        }
+        if (coordinateMode || activeShotZone != null) {
+            telemetry.addData("Blue-back calibration zone", activeShotZone == null ? "OUTSIDE MAP" : activeShotZone);
+            telemetry.addData("RPM table ball count", calibrationBallCount);
+        }
         if (velocityControl) {
             double measuredTicksPerSecond = flywheelMotor.getVelocity();
             telemetry.addData("Flywheel requested", hasRpmTarget()
-                    ? String.format("%.0f RPM", targetRpm) : "Waiting for Pinpoint");
+                    ? String.format("%.0f RPM", targetRpm)
+                    : (coordinateMode || activeShotZone != null) ? "No zone calibration" : "Waiting for Pinpoint");
             if (hasValidMotorProfile()) {
                 telemetry.addData("Flywheel RPM cmd / measured", "%.1f / %.1f",
                         toFlywheelRpm(commandedTicksPerSecond), toFlywheelRpm(measuredTicksPerSecond));
@@ -165,7 +465,6 @@ public class FlywheelMotor {
         if (adjustablePower) telemetry.addData("Flywheel selected power", "%d%%", powerPercent);
         telemetry.addData("Flywheel status", flywheelRunning ? "RUNNING" : "STOPPED");
         telemetry.addData("Flywheel commanded power", "%.0f%%", flywheelMotor.getPower() * 100.0);
-        telemetry.addData("Flywheel current draw", "%.2f A", flywheelMotor.getCurrent(CurrentUnit.AMPS));
     }
 
     public void addInitializationTelemetry(Telemetry telemetry) {
@@ -188,6 +487,10 @@ public class FlywheelMotor {
         flywheelRunning = false;
         readyToFeed = false;
         withinShotSpeedSince = -1;
+        resetCurrentWindow();
+        estimatedBallCount = -1;
+        lastEstimatorCommand = Double.NaN;
+        rawCurrentAmps = Double.NaN;
         applyOutput();
     }
 
@@ -207,7 +510,8 @@ public class FlywheelMotor {
     private String velocityStatus() {
         if (!hasValidMotorProfile()) return "CHECK MOTOR PROFILE";
         if (!flywheelRunning) return "STOPPED";
-        if (!hasRpmTarget()) return "WAITING FOR PINPOINT";
+        if (!hasRpmTarget()) return (coordinateMode || activeShotZone != null)
+                ? "NO ZONE CALIBRATION" : "WAITING FOR PINPOINT / VALID ZONE";
         if (velocityLimited) return "AT HUB COMMAND LIMIT";
         return !fullShotSpeed ? "STANDBY RPM" : isReadyToFeed() ? "READY TO FEED" : "WAITING FOR SHOT RPM";
     }
