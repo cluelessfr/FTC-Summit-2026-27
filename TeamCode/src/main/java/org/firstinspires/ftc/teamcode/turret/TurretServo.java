@@ -8,8 +8,17 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 /** Initializes a positional turret servo and converts between angles and commands. */
 public final class TurretServo {
     // goBILDA 2000-0025-0003 in default positional mode.
+    private static final double POLLEN_HOME_PULSE_US = 1500;
+    private static final double POLLEN_SHAFT_DEGREES_PER_US = 0.15;
+    private static final double POLLEN_GEAR_RATIO = 5.4 / 3.5;
+    private static final double POLLEN_TRAVEL_LIMIT_DEGREES = 200;
+    // Round the pulse range inward to whole microseconds.
+    private static final double POLLEN_PWM_HALF_SPAN_US = Math.floor(POLLEN_TRAVEL_LIMIT_DEGREES
+            / (POLLEN_SHAFT_DEGREES_PER_US * POLLEN_GEAR_RATIO));
     public static final Calibration POLLEN = new Calibration("pollenTurret", Servo.Direction.FORWARD,
-            new PwmRange(500, 2500, 20_000), 0.5, 0.15, 5.4 / 3.5);
+            new PwmRange(POLLEN_HOME_PULSE_US - POLLEN_PWM_HALF_SPAN_US,
+                    POLLEN_HOME_PULSE_US + POLLEN_PWM_HALF_SPAN_US, 20_000),
+            0.5, POLLEN_SHAFT_DEGREES_PER_US, POLLEN_GEAR_RATIO);
     private static final double POSITION_WRITE_THRESHOLD = 0.0001;
 
     private final Servo servo;

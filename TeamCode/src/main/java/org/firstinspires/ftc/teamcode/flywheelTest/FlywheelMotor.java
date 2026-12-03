@@ -14,8 +14,12 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 public class FlywheelMotor {
     private static final double TRIGGER_THRESHOLD = 0.5;
     private static final int POWER_STEP_PERCENT = 5;
-    private static final double STANDBY_RPM_OFFSET = 300;
-    private static final double FULL_SPEED_DELAY_SECONDS = 1.0;
+    private static final double STANDBY_RPM_OFFSET = 150;
+    private static final double OPEN_STOPPER_BOOST_RPM = 25;
+    public static final int MAX_SHOT_RPM = 3000;
+    private static final double FEED_RPM_TOLERANCE = 75;
+    private static final double FEED_RPM_RELEASE_TOLERANCE = 125;
+    private static final long FEED_SETTLE_NANOS = 100_000_000;
     // Linear fit to the median distance and RPM of 5-inch bins in the blue far-CELL table.
     private static final double MIN_PLANNER_DISTANCE_INCHES = 17.48;
     private static final double MAX_PLANNER_DISTANCE_INCHES = 89.84;
@@ -39,6 +43,8 @@ public class FlywheelMotor {
     private boolean fullShotSpeed;
     private int commandedTicksPerSecond;
     private boolean velocityLimited;
+    private long withinShotSpeedSince = -1;
+    private boolean readyToFeed;
 
     public FlywheelMotor(HardwareMap hardwareMap) {
         this(hardwareMap, false);
@@ -94,15 +100,35 @@ public class FlywheelMotor {
         applyOutput();
     }
 
-    public void updateForDistance(Gamepad gamepad, double distanceInches, double blockerOpenSeconds) {
-        updateForRpm(gamepad, rpmForDistance(distanceInches), blockerOpenSeconds);
+    public void updateForDistance(Gamepad gamepad, double distanceInches, boolean stopperOpen) {
+        updateForRpm(gamepad, rpmForDistance(distanceInches), stopperOpen);
     }
 
-    public void updateForRpm(Gamepad gamepad, double rpm, double blockerOpenSeconds) {
+    public void updateForRpm(Gamepad gamepad, double rpm, boolean stopperOpen) {
         updateTrigger(gamepad);
-        targetRpm = rpm;
-        fullShotSpeed = blockerOpenSeconds >= FULL_SPEED_DELAY_SECONDS;
+        fullShotSpeed = gamepad.circle;
+        targetRpm = fullShotSpeed && stopperOpen && rpm > 0
+                ? Math.min(MAX_SHOT_RPM, rpm + OPEN_STOPPER_BOOST_RPM) : rpm;
         applyOutput();
+        boolean canFeed = fullShotSpeed && flywheelRunning && hasValidMotorProfile() && !velocityLimited
+                && targetRpm > FEED_RPM_RELEASE_TOLERANCE;
+        double tolerance = readyToFeed ? FEED_RPM_RELEASE_TOLERANCE : FEED_RPM_TOLERANCE;
+        if (!canFeed || !(Math.abs(toFlywheelRpm(flywheelMotor.getVelocity()) - targetRpm) <= tolerance)) {
+            withinShotSpeedSince = -1;
+            readyToFeed = false;
+        } else if (!readyToFeed) {
+            long now = System.nanoTime();
+            if (withinShotSpeedSince == -1) withinShotSpeedSince = now;
+            readyToFeed = now - withinShotSpeedSince >= FEED_SETTLE_NANOS;
+        }
+    }
+
+    public boolean isReadyToFeed() {
+        return flywheelRunning && readyToFeed;
+    }
+
+    public static boolean isBeyondCalibratedRange(double distanceInches) {
+        return distanceInches > MAX_PLANNER_DISTANCE_INCHES;
     }
 
     static double rpmForDistance(double distanceInches) {
@@ -160,6 +186,8 @@ public class FlywheelMotor {
 
     public void stop() {
         flywheelRunning = false;
+        readyToFeed = false;
+        withinShotSpeedSince = -1;
         applyOutput();
     }
 
@@ -181,7 +209,7 @@ public class FlywheelMotor {
         if (!flywheelRunning) return "STOPPED";
         if (!hasRpmTarget()) return "WAITING FOR PINPOINT";
         if (velocityLimited) return "AT HUB COMMAND LIMIT";
-        return fullShotSpeed ? "SHOT RPM" : "STANDBY RPM";
+        return !fullShotSpeed ? "STANDBY RPM" : isReadyToFeed() ? "READY TO FEED" : "WAITING FOR SHOT RPM";
     }
 
     private void applyOutput() {

@@ -38,9 +38,10 @@ public class PollenTrackingTest extends LinearOpMode {
                             DEFAULT_X_INCHES, DEFAULT_Y_INCHES);
                 }
                 drive.addInitializationTelemetry(telemetry);
+                telemetry.addLine("D-pad down switches the mapped HIVE opening when aiming with Pinpoint.");
                 flywheelMotor.addInitializationTelemetry(telemetry);
-                telemetry.addLine("Flywheel: left trigger toggles on/off. Hold B/Circle to open the blocker.");
-                telemetry.addLine("Flywheel runs 300 RPM below target until the blocker has been open for 1 second.");
+                telemetry.addLine("Flywheel: left trigger toggles on/off.");
+                telemetry.addLine("Hold B/Circle to spin up and feed once measured RPM is ready.");
                 telemetry.update();
                 idle();
             }
@@ -53,17 +54,22 @@ public class PollenTrackingTest extends LinearOpMode {
                 drive.update(gamepad1);
                 intakeMotor.update(gamepad1);
                 intakeServos.update(gamepad1);
-                flywheelStopper.update(gamepad1);
+                if (gamepad1.dpadDownWasPressed()) turret.toggleMappedOpening();
                 turret.update();
                 double distanceInches = pinpoint.isReady()
                         ? turret.getMappedOpeningDistanceInches(pinpoint.getXInches(), pinpoint.getYInches())
                         : Double.NaN;
-                flywheelMotor.updateForDistance(gamepad1, distanceInches, flywheelStopper.getOpenSeconds());
+                flywheelMotor.updateForDistance(gamepad1, distanceInches, flywheelStopper.isOpen());
+                flywheelStopper.update(gamepad1, flywheelMotor.isReadyToFeed());
                 turret.addTelemetry(telemetry);
                 flywheelStopper.addTelemetry(telemetry);
                 flywheelMotor.addTelemetry(telemetry);
+                intakeMotor.addTelemetry(telemetry);
                 if (Double.isFinite(distanceInches)) {
                     telemetry.addData("Flywheel range", "%.1f in", distanceInches);
+                    if (FlywheelMotor.isBeyondCalibratedRange(distanceInches)) {
+                        telemetry.addLine("Beyond RPM curve. Using its farthest calibrated distance.");
+                    }
                 }
                 drive.addTelemetry(telemetry);
                 telemetry.update();
