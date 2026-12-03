@@ -1,3 +1,83 @@
+package org.firstinspires.ftc.teamcode;
+
+import android.util.Size;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+
+import org.firstinspires.ftc.vision.VisionPortal;
+import org.firstinspires.ftc.vision.opencv.ColorBlobLocatorProcessor;
+import org.firstinspires.ftc.vision.opencv.ColorRange;
+import org.firstinspires.ftc.vision.opencv.ColorSpace;
+import org.firstinspires.ftc.vision.opencv.ImageRegion;
+
+import org.opencv.core.Scalar;
+
+import java.util.List;
+
+@TeleOp(name = "Pollen Tracker", group = "Vision")
+public class PollenTracker extends LinearOpMode {
+
+    // Yellow Pollen color range (starting values)
+    private static final ColorRange POLLEN_YELLOW =
+            new ColorRange(
+                    ColorSpace.HSV,
+                    new Scalar(15, 110, 100),
+                    new Scalar(38, 255, 255)
+            );
+
+    @Override
+    public void runOpMode() {
+
+        VisionPortal visionPortal = null;
+
+        try {
+
+            // Set up color detection
+            ColorBlobLocatorProcessor colorLocator =
+                    new ColorBlobLocatorProcessor.Builder()
+                            .setTargetColorRange(POLLEN_YELLOW)
+                            .setContourMode(
+                                    ColorBlobLocatorProcessor.ContourMode.EXTERNAL_ONLY
+                            )
+                            .setRoi(
+                                    ImageRegion.asImageCoordinates(
+                                            40, 20, 280, 220
+                                    )
+                            )
+                            .setDrawContours(true)
+                            .setBlurSize(5)
+                            .build();
+
+            // Connect webcam
+            visionPortal = new VisionPortal.Builder()
+                    .setCamera(
+                            hardwareMap.get(
+                                    WebcamName.class,
+                                    "webcam"
+                            )
+                    )
+                    .setCameraResolution(new Size(320, 240))
+                    .addProcessor(colorLocator)
+                    .build();
+
+            // Wait for camera
+            while (
+                    !isStopRequested()
+                    && visionPortal.getCameraState()
+                    != VisionPortal.CameraState.STREAMING
+            ) {
+                sleep(20);
+            }
+
+            if (isStopRequested()) {
+                return;
+            }
+
+            telemetry.addLine("Camera ready");
+            telemetry.update();
 
             waitForStart();
 
