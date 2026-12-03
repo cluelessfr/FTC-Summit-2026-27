@@ -6,6 +6,9 @@ import java.text.SimpleDateFormat
 apply plugin: 'com.android.library'
 
 android {
+    aaptOptions {
+        noCompress "tflite"
+    }
 
     defaultConfig {
         minSdkVersion 24
