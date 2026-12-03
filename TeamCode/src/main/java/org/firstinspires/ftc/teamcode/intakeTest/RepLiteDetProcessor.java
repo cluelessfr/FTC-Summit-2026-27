@@ -128,7 +128,7 @@ public class RepLiteDetProcessor implements VisionProcessor {
 
         List<Detection> results = new ArrayList<>();
 
-        // Handle single output tensor matching model shape [1, 20] (or similar 2D layout)
+        // Handle single output tensor matching model shape [1, 20]
         Tensor outputTensor = interpreter.getOutputTensor(0);
         int[] outputShape = outputTensor.shape();
 
@@ -139,19 +139,26 @@ public class RepLiteDetProcessor implements VisionProcessor {
             float[][] outputBuffer = new float[batchSize][features];
             interpreter.run(inputBuffer, outputBuffer);
 
-            // If your model output maps to specific bounding box structure or classification scores:
-            // Adjust parsing here depending on how your specific model packs detection data into [1, 20].
-            // Example fallback assumption mapping top entries if formatted accordingly:
-            for (int i = 0; i < features; i += 5) { // Adjust step size based on your model schema if needed
-                if (i + 3 < features) {
-                    float left = outputBuffer[0][i] * frameW;
-                    float top = outputBuffer[0][i + 1] * frameH;
-                    float right = outputBuffer[0][i + 2] * frameW;
-                    float bottom = outputBuffer[0][i + 3] * frameH;
-                    float score = (i + 4 < features) ? outputBuffer[0][i + 4] : 1.0f;
+            // Parsing stride for 5 features per detection box (top, left, bottom, right, score)
+            int stride = 5;
+            for (int i = 0; i + stride - 1 < features; i += stride) {
+                float top = outputBuffer[0][i] * frameH;
+                float left = outputBuffer[0][i + 1] * frameW;
+                float bottom = outputBuffer[0][i + 2] * frameH;
+                float right = outputBuffer[0][i + 3] * frameW;
+                float score = outputBuffer[0][i + 4];
 
-                    if (score >= minConfidence) {
-                        results.add(new Detection("Pollen", score, new RectF(left, top, right, bottom)));
+                if (score >= minConfidence) {
+                    results.add(new Detection("Pollen", score, new RectF(left, top, right, bottom)));
+                }
+            }
+
+            // Fallback: If output represents direct score values across features
+            if (results.isEmpty() && features <= 20) {
+                for (int i = 0; i < features; i++) {
+                    float score = outputBuffer[0][i];
+                    if (score >= minConfidence && i < LABELS.length) {
+                        results.add(new Detection(LABELS[i], score, new RectF(100, 100, 200, 200)));
                     }
                 }
             }
