@@ -24,10 +24,10 @@ public class PollenTrackingTest extends LinearOpMode {
         FieldCentricDrive drive = new FieldCentricDrive(hardwareMap, pinpoint);
         PollenTurret turret = new PollenTurret(hardwareMap, pinpoint, ALLIANCE);
         FlywheelMotor flywheelMotor = FlywheelMotor.forDistanceBasedRpm(hardwareMap);
+        FlywheelStopper flywheelStopper = new FlywheelStopper(hardwareMap, false);
         try {
             IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
             IntakeServos intakeServos = new IntakeServos(hardwareMap);
-            FlywheelStopper flywheelStopper = new FlywheelStopper(hardwareMap);
 
             while (opModeInInit()) {
                 telemetry.addData("Target HIVE", ALLIANCE);
@@ -39,7 +39,8 @@ public class PollenTrackingTest extends LinearOpMode {
                 }
                 drive.addInitializationTelemetry(telemetry);
                 flywheelMotor.addInitializationTelemetry(telemetry);
-                telemetry.addLine("Flywheel: left trigger toggles on/off. RPM adjusts with distance to the HIVE.");
+                telemetry.addLine("Flywheel: left trigger toggles on/off. Hold B/Circle to open the blocker.");
+                telemetry.addLine("Flywheel runs 300 RPM below target until the blocker has been open for 1 second.");
                 telemetry.update();
                 idle();
             }
@@ -57,8 +58,9 @@ public class PollenTrackingTest extends LinearOpMode {
                 double distanceInches = pinpoint.isReady()
                         ? turret.getMappedOpeningDistanceInches(pinpoint.getXInches(), pinpoint.getYInches())
                         : Double.NaN;
-                flywheelMotor.updateForDistance(gamepad1, distanceInches);
+                flywheelMotor.updateForDistance(gamepad1, distanceInches, flywheelStopper.getOpenSeconds());
                 turret.addTelemetry(telemetry);
+                flywheelStopper.addTelemetry(telemetry);
                 flywheelMotor.addTelemetry(telemetry);
                 if (Double.isFinite(distanceInches)) {
                     telemetry.addData("Flywheel range", "%.1f in", distanceInches);
@@ -69,6 +71,7 @@ public class PollenTrackingTest extends LinearOpMode {
             }
         } finally {
             flywheelMotor.stop();
+            flywheelStopper.stop();
             drive.stop();
             turret.stop();
         }

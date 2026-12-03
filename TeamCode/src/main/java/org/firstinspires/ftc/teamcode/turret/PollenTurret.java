@@ -47,8 +47,8 @@ public final class PollenTurret {
     private static final double OPENING_HEIGHT = 1.457128;
     // CAD inner-rim centers, projected two inches into the raised CELL.
     static final double BLUE_HIVE_X_INCHES = 84;
-    static final double BLUE_AUDIENCE_Y_INCHES = 57.28;
-    static final double BLUE_OPPOSITE_Y_INCHES = 86.72;
+    static final double BLUE_AUDIENCE_Y_INCHES = 52;
+    static final double BLUE_OPPOSITE_Y_INCHES = 92;
     // Field CAD offsets from a printed tag center to the raised opening, in meters.
     private static final double[] AUDIENCE_TAG_TO_OPENING_X = {0.165354, 0.070104, -0.069596, -0.164846};
     private static final double UP_TAG_TO_OPENING_Y = 0.040825;

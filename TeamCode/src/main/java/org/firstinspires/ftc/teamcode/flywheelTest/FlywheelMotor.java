@@ -14,6 +14,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 public class FlywheelMotor {
     private static final double TRIGGER_THRESHOLD = 0.5;
     private static final int POWER_STEP_PERCENT = 5;
+    private static final double STANDBY_RPM_OFFSET = 300;
+    private static final double FULL_SPEED_DELAY_SECONDS = 1.0;
     // Linear fit to the median distance and RPM of 5-inch bins in the blue far-CELL table.
     private static final double MIN_PLANNER_DISTANCE_INCHES = 17.48;
     private static final double MAX_PLANNER_DISTANCE_INCHES = 89.84;
@@ -28,12 +30,13 @@ public class FlywheelMotor {
     private final boolean adjustablePower;
     private final boolean velocityControl;
     private final double ticksPerFlywheelRevolution;
-    private final int maxTicksPerSecond;
+    private final boolean motorSpecified;
     private final String motorProfileName;
     private boolean flywheelRunning = false;
     private boolean lastPress = false;
     private int powerPercent = 100;
     private double targetRpm = Double.NaN;
+    private boolean fullShotSpeed;
     private int commandedTicksPerSecond;
     private boolean velocityLimited;
 
@@ -46,6 +49,10 @@ public class FlywheelMotor {
     }
 
     public static FlywheelMotor forDistanceBasedRpm(HardwareMap hardwareMap) {
+        return forEncoderRpm(hardwareMap);
+    }
+
+    public static FlywheelMotor forEncoderRpm(HardwareMap hardwareMap) {
         return new FlywheelMotor(hardwareMap, false, true);
     }
 
@@ -66,11 +73,8 @@ public class FlywheelMotor {
         motorProfileName = motorType.getName();
         ticksPerFlywheelRevolution = motorType.getTicksPerRev() / FLYWHEEL_REVOLUTIONS_PER_MOTOR_REVOLUTION;
         // The SDK's generic profile uses legacy Tetrix numbers. Require the actual motor profile.
-        boolean motorSpecified = !motorType.getXmlTag().equals(
+        motorSpecified = !motorType.getXmlTag().equals(
                 MotorConfigurationType.getUnspecifiedMotorType().getXmlTag());
-        double achievableTicksPerSecond = motorSpecified ? motorType.getAchieveableMaxTicksPerSecond() : 0.0;
-        maxTicksPerSecond = Double.isFinite(achievableTicksPerSecond) && achievableTicksPerSecond > 0
-                ? (int) Math.min(achievableTicksPerSecond, LynxSetMotorTargetVelocityCommand.apiVelocityLast) : 0;
         flywheelMotor.setMode(velocityControl ? DcMotor.RunMode.RUN_USING_ENCODER
                 : DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         applyOutput();
@@ -90,9 +94,14 @@ public class FlywheelMotor {
         applyOutput();
     }
 
-    public void updateForDistance(Gamepad gamepad, double distanceInches) {
+    public void updateForDistance(Gamepad gamepad, double distanceInches, double blockerOpenSeconds) {
+        updateForRpm(gamepad, rpmForDistance(distanceInches), blockerOpenSeconds);
+    }
+
+    public void updateForRpm(Gamepad gamepad, double rpm, double blockerOpenSeconds) {
         updateTrigger(gamepad);
-        targetRpm = rpmForDistance(distanceInches);
+        targetRpm = rpm;
+        fullShotSpeed = blockerOpenSeconds >= FULL_SPEED_DELAY_SECONDS;
         applyOutput();
     }
 
@@ -119,7 +128,7 @@ public class FlywheelMotor {
             telemetry.addData("Flywheel requested", hasRpmTarget()
                     ? String.format("%.0f RPM", targetRpm) : "Waiting for Pinpoint");
             if (hasValidMotorProfile()) {
-                telemetry.addData("Flywheel RPM cmd / measured", "%.0f / %.0f",
+                telemetry.addData("Flywheel RPM cmd / measured", "%.1f / %.1f",
                         toFlywheelRpm(commandedTicksPerSecond), toFlywheelRpm(measuredTicksPerSecond));
             }
             telemetry.addData("Flywheel ticks/s cmd / measured", "%d / %.0f",
@@ -137,8 +146,7 @@ public class FlywheelMotor {
         if (velocityControl) {
             telemetry.addData("Flywheel motor profile", motorProfileName);
             if (hasValidMotorProfile()) {
-                telemetry.addData("Flywheel encoder", "%.2f ticks/wheel rev, %d ticks/s limit",
-                        ticksPerFlywheelRevolution, maxTicksPerSecond);
+                telemetry.addData("Flywheel encoder", "%.2f ticks/wheel rev", ticksPerFlywheelRevolution);
             } else {
                 telemetry.addLine("Flywheel RPM requires the actual motor type in Robot Configuration.");
             }
@@ -156,11 +164,11 @@ public class FlywheelMotor {
     }
 
     private boolean hasRpmTarget() {
-        return Double.isFinite(targetRpm) && targetRpm > 0;
+        return Double.isFinite(targetRpm) && targetRpm >= 0;
     }
 
     private boolean hasValidMotorProfile() {
-        return maxTicksPerSecond > 0
+        return motorSpecified
                 && Double.isFinite(ticksPerFlywheelRevolution) && ticksPerFlywheelRevolution > 0;
     }
 
@@ -172,15 +180,18 @@ public class FlywheelMotor {
         if (!hasValidMotorProfile()) return "CHECK MOTOR PROFILE";
         if (!flywheelRunning) return "STOPPED";
         if (!hasRpmTarget()) return "WAITING FOR PINPOINT";
-        return velocityLimited ? "AT PROFILE LIMIT" : "VELOCITY CONTROL";
+        if (velocityLimited) return "AT HUB COMMAND LIMIT";
+        return fullShotSpeed ? "SHOT RPM" : "STANDBY RPM";
     }
 
     private void applyOutput() {
         if (velocityControl) {
+            double selectedRpm = fullShotSpeed ? targetRpm : Math.max(0, targetRpm - STANDBY_RPM_OFFSET);
             long requestedTicksPerSecond = flywheelRunning && hasRpmTarget() && hasValidMotorProfile()
-                    ? Math.round(targetRpm * ticksPerFlywheelRevolution / 60.0) : 0;
-            velocityLimited = requestedTicksPerSecond > maxTicksPerSecond;
-            commandedTicksPerSecond = (int) Math.min(requestedTicksPerSecond, maxTicksPerSecond);
+                    ? Math.round(selectedRpm * ticksPerFlywheelRevolution / 60.0) : 0;
+            int hubLimit = LynxSetMotorTargetVelocityCommand.apiVelocityLast;
+            velocityLimited = requestedTicksPerSecond > hubLimit;
+            commandedTicksPerSecond = (int) Math.min(requestedTicksPerSecond, hubLimit);
             flywheelMotor.setVelocity(commandedTicksPerSecond);
             return;
         }

@@ -12,7 +12,7 @@ public class FlywheelStopper {
     private static final double CLOSED_POSITION = 0.78;
     private final Servo servo;
     private boolean open;
-    private boolean lastCircle;
+    private long openedAtNanos;
 
     public FlywheelStopper(HardwareMap hardwareMap) {
         this(hardwareMap, true);
@@ -27,6 +27,10 @@ public class FlywheelStopper {
         setOpen(gamepad.circle);
     }
 
+    public double getOpenSeconds() {
+        return open ? (System.nanoTime() - openedAtNanos) * 1e-9 : 0;
+    }
+
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Flywheel stopper", "%s (%.2f)",
                 open ? "OPEN" : "CLOSED", open ? OPEN_POSITION : CLOSED_POSITION);
@@ -38,6 +42,7 @@ public class FlywheelStopper {
 
     private void setOpen(boolean open) {
         servo.setPosition(open ? OPEN_POSITION : CLOSED_POSITION);
+        if (open && !this.open) openedAtNanos = System.nanoTime();
         this.open = open;
     }
 }
