@@ -25,8 +25,12 @@ android {
         }
         jniLibs.useLegacyPackaging true
     }
+    buildFeatures {
+        mlModelBinding true
+    }
 }
 
 dependencies {
     implementation project(':FtcRobotController')
+    implementation 'org.tensorflow:tensorflow-lite-metadata:0.2.0'
 }
