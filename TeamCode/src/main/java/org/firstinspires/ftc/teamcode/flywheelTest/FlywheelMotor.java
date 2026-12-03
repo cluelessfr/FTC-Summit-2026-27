@@ -2,7 +2,6 @@
 package org.firstinspires.ftc.teamcode.flywheelTest;
 
 import com.qualcomm.hardware.lynx.commands.core.LynxSetMotorTargetVelocityCommand;
-import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -11,7 +10,6 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
-import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
@@ -22,6 +20,7 @@ public class FlywheelMotor {
 
     private static final double STANDBY_RPM_OFFSET = 150;
     private static final double OPEN_STOPPER_BOOST_RPM = 25;
+    private static final long STOPPER_BOOST_DELAY_NANOS = 750_000_000L;
     public static final int MAX_SHOT_RPM = 3000;
 
     private static final double FEED_RPM_TOLERANCE = 75;
@@ -51,9 +50,6 @@ public class FlywheelMotor {
     private static final double TILE_INCHES = 24.0;
     private static final double FIELD_HALF_INCHES = 72.0;
 
-    private static final boolean BLUE_AT_LOW_PINPOINT_X = true;
-    private static final boolean AUDIENCE_AT_HIGH_PINPOINT_Y = true;
-
     private static final Alliance DEFAULT_DISTANCE_ALLIANCE =
             Alliance.BLUE;
 
@@ -78,15 +74,10 @@ public class FlywheelMotor {
     };
 
     // Current-based ball estimation.
-    private static final double TWO_TO_THREE_AMPS = 4.25;
     private static final double CURRENT_FILTER_SECONDS = 0.12;
-    private static final double ESTIMATOR_RPM_TOLERANCE = 100;
 
     private static final long CURRENT_SETTLE_NANOS =
             200_000_000L;
-
-    private static final long POWER_MODE_SETTLE_NANOS =
-            500_000_000L;
 
     private static final long BALL_CONFIRM_NANOS =
             150_000_000L;
@@ -121,15 +112,15 @@ public class FlywheelMotor {
     private boolean velocityLimited;
 
     private long withinShotSpeedSince = -1;
+    private long stopperOpenSince = -1;
     private boolean readyToFeed;
 
     // Coordinate calibration state.
     private ShotZone activeShotZone;
-    private Alliance alliance;
+    private final Alliance alliance;
     private HiveSide activeHiveSide;
 
-    private GoBildaPinpointDriver sharedPinpoint;
-    private boolean sharedPoseRequested;
+    private final boolean heatMapEnabled;
     private boolean usingDistanceFallback;
     private boolean coordinateMode;
 
@@ -145,11 +136,11 @@ public class FlywheelMotor {
     private long currentStableSince = -1;
     private long lastCurrentSample = -1;
 
-    private double lastEstimatorCommand = Double.NaN;
     private double rawCurrentAmps = Double.NaN;
     private double filteredCurrentAmps = Double.NaN;
 
     private boolean ballEstimateFresh;
+    private double heldHeatMapRpm = Double.NaN;
 
     public FlywheelMotor(HardwareMap hardwareMap) {
         this(hardwareMap, false);
@@ -182,26 +173,11 @@ public class FlywheelMotor {
             );
         }
 
-        FlywheelMotor motor = forEncoderRpm(hardwareMap);
+        return new FlywheelMotor(hardwareMap, Alliance.valueOf(selectedAlliance.name()));
+    }
 
-        motor.setAlliance(
-                Alliance.valueOf(selectedAlliance.name())
-        );
-
-        motor.sharedPoseRequested = true;
-
-        // Access the existing Pinpoint device.
-        // Do not initialize, reset, or update it again.
-        try {
-            motor.sharedPinpoint = hardwareMap.get(
-                    GoBildaPinpointDriver.class,
-                    "pinpoint"
-            );
-        } catch (IllegalArgumentException missingPinpoint) {
-            motor.sharedPinpoint = null;
-        }
-
-        return motor;
+    public FlywheelMotor(HardwareMap hardwareMap, Alliance alliance) {
+        this(hardwareMap, false, true, java.util.Objects.requireNonNull(alliance, "alliance"));
     }
 
     public static FlywheelMotor forEncoderRpm(
@@ -219,6 +195,13 @@ public class FlywheelMotor {
             boolean adjustablePower,
             boolean velocityControl
     ) {
+        this(hardwareMap, adjustablePower, velocityControl, null);
+    }
+
+    private FlywheelMotor(HardwareMap hardwareMap, boolean adjustablePower,
+                          boolean velocityControl, Alliance alliance) {
+        this.alliance = alliance;
+        this.heatMapEnabled = alliance != null;
         this.adjustablePower = adjustablePower;
         this.velocityControl = velocityControl;
 
@@ -293,87 +276,48 @@ public class FlywheelMotor {
         }
 
         applyOutput();
-        updateBallEstimate();
     }
 
-    // Existing TeleOp method. Automatically uses Pinpoint
-    // coordinates when available.
-    public void updateForDistance(
-            Gamepad gamepad,
-            double distanceInches,
-            boolean stopperOpen
-    ) {
-        if (sharedPinpoint == null
-                || sharedPinpoint.getDeviceStatus()
-                != GoBildaPinpointDriver.DeviceStatus.READY) {
+    public void updateForDistance(Gamepad gamepad, double distanceInches, boolean stopperOpen) {
+        updateForRpm(gamepad, rpmForDistance(distanceInches), stopperOpen);
+    }
 
-            updateForRpm(
-                    gamepad,
-                    rpmForDistance(distanceInches),
-                    stopperOpen
-            );
-
-            usingDistanceFallback = true;
-            return;
-        }
-
-        coordinateMode = true;
-
-        fieldX = officialXFromPinpoint(
-                sharedPinpoint.getPosY(DistanceUnit.INCH)
-        );
-
-        fieldY = officialYFromPinpoint(
-                sharedPinpoint.getPosX(DistanceUnit.INCH)
-        );
-
-        activeHiveSide = hiveSideForCoordinates(
-                fieldX,
-                fieldY
-        );
-
-        activeShotZone = zoneForCoordinates(
-                fieldX,
-                fieldY,
-                alliance,
-                activeHiveSide
-        );
-
+    public void updateForTracking(Gamepad gamepad, Pose2D pose, HiveSide side,
+                                  double distanceInches, double transferAmps, boolean stopperOpen) {
         updateTrigger(gamepad);
+        // Sample the forward-running transfer before selecting the RPM row.
+        updateBallEstimate(stopperOpen ? Double.NaN : transferAmps);
 
-        calibrationBallCount =
-                Math.max(1, estimatedBallCount);
-
-        double rpm = rpmForZone(
-                activeShotZone,
-                calibrationBallCount
-        );
-
-        // Fall back to the original RPM curve outside
-        // calibrated zones, including B1.
-        usingDistanceFallback = !Double.isFinite(rpm);
-
-        if (usingDistanceFallback) {
-            rpm = rpmForDistance(distanceInches);
+        coordinateMode = pose != null;
+        fieldX = pose == null ? Double.NaN : officialXFromPinpoint(pose.getY(DistanceUnit.INCH));
+        fieldY = pose == null ? Double.NaN : officialYFromPinpoint(pose.getX(DistanceUnit.INCH));
+        if (!gamepad.circle || !flywheelRunning) heldHeatMapRpm = Double.NaN;
+        if (!Double.isFinite(heldHeatMapRpm)) {
+            activeHiveSide = side;
+            activeShotZone = zoneForCoordinates(fieldX, fieldY, alliance, side);
+            calibrationBallCount = ballEstimateFresh ? Math.max(1, estimatedBallCount) : 1;
+            double rpm = rpmForZone(activeShotZone, calibrationBallCount);
+            usingDistanceFallback = !Double.isFinite(rpm);
+            if (usingDistanceFallback) rpm = rpmForDistance(distanceInches);
+            if (gamepad.circle && flywheelRunning) heldHeatMapRpm = rpm;
+            applyRpmRequest(gamepad, rpm, stopperOpen);
+        } else {
+            applyRpmRequest(gamepad, heldHeatMapRpm, stopperOpen);
         }
-
-        applyRpmRequest(gamepad, rpm, stopperOpen);
     }
 
     public static double officialXFromPinpoint(
             double pinpointY
     ) {
-        return AUDIENCE_AT_HIGH_PINPOINT_Y
-                ? pinpointY - FIELD_HALF_INCHES
-                : FIELD_HALF_INCHES - pinpointY;
+        // Sheet columns run left (Audience) to right (Back).
+        return FIELD_HALF_INCHES - pinpointY;
     }
 
     public static double officialYFromPinpoint(
             double pinpointX
     ) {
-        return BLUE_AT_LOW_PINPOINT_X
-                ? FIELD_HALF_INCHES - pinpointX
-                : pinpointX - FIELD_HALF_INCHES;
+        // Sheet rows run top (Blue) to bottom (Red).
+        return FIELD_HALF_INCHES - pinpointX;
     }
 
     public void updateForRpm(
@@ -382,6 +326,7 @@ public class FlywheelMotor {
             boolean stopperOpen
     ) {
         usingDistanceFallback = false;
+        heldHeatMapRpm = Double.NaN;
         activeShotZone = null;
         coordinateMode = false;
         activeHiveSide = null;
@@ -443,10 +388,6 @@ public class FlywheelMotor {
 
         return ZONE_RPM[zone.ordinal()]
                 [Math.max(1, ballCount) - 1];
-    }
-
-    public void setAlliance(Alliance alliance) {
-        this.alliance = alliance;
     }
 
     public Alliance getAlliance() {
@@ -518,8 +459,8 @@ public class FlywheelMotor {
                 ? -yInches
                 : yInches;
 
-        int row = officialRow(blueBackX);
-        int column = officialColumn(blueBackY);
+        int row = officialRow(blueBackX);       // Far-right A strip, then B immediately to its left.
+        int column = officialColumn(blueBackY); // Zone 1 on top, zone 6 at the bottom.
 
         if (row < 4) {
             return null;
@@ -634,25 +575,6 @@ public class FlywheelMotor {
 
     public void updateForCoordinates(
             Gamepad gamepad,
-            double xInches,
-            double yInches,
-            Alliance alliance,
-            HiveSide side,
-            boolean stopperOpen
-    ) {
-        setAlliance(alliance);
-
-        updateForCoordinates(
-                gamepad,
-                xInches,
-                yInches,
-                side,
-                stopperOpen
-        );
-    }
-
-    public void updateForCoordinates(
-            Gamepad gamepad,
             Pose2D pose,
             HiveSide side,
             boolean stopperOpen
@@ -670,23 +592,6 @@ public class FlywheelMotor {
         );
     }
 
-    public void updateForCoordinates(
-            Gamepad gamepad,
-            Pose2D pose,
-            Alliance alliance,
-            HiveSide side,
-            boolean stopperOpen
-    ) {
-        setAlliance(alliance);
-
-        updateForCoordinates(
-                gamepad,
-                pose,
-                side,
-                stopperOpen
-        );
-    }
-
     // RPM and stopper readiness control.
     private void applyRpmRequest(
             Gamepad gamepad,
@@ -694,22 +599,27 @@ public class FlywheelMotor {
             boolean stopperOpen
     ) {
         fullShotSpeed = gamepad.circle;
+        long now = System.nanoTime();
+        if (!fullShotSpeed || !flywheelRunning || !stopperOpen) {
+            stopperOpenSince = -1;
+        } else if (stopperOpenSince == -1) {
+            stopperOpenSince = now;
+        }
 
         baseShotRpm = Double.isFinite(rpm) && rpm >= 0
                 ? Math.min(MAX_SHOT_RPM, rpm)
                 : Double.NaN;
 
-        targetRpm = fullShotSpeed
-                && stopperOpen
+        targetRpm = stopperOpenSince != -1
+                && now - stopperOpenSince >= STOPPER_BOOST_DELAY_NANOS
                 && baseShotRpm > 0
                 ? Math.min(
                 MAX_SHOT_RPM,
-                baseShotRpm + OPEN_STOPPER_BOOST_RPM
+                baseShotRpm + postOpenBoostRpm(usingDistanceFallback ? null : activeShotZone, calibrationBallCount)
         )
                 : baseShotRpm;
 
         applyOutput();
-        updateBallEstimate();
 
         boolean canFeed =
                 fullShotSpeed
@@ -738,8 +648,6 @@ public class FlywheelMotor {
 
         } else if (!readyToFeed) {
 
-            long now = System.nanoTime();
-
             if (withinShotSpeedSince == -1) {
                 withinShotSpeedSince = now;
             }
@@ -748,6 +656,15 @@ public class FlywheelMotor {
                     now - withinShotSpeedSince
                             >= FEED_SETTLE_NANOS;
         }
+    }
+
+    static double postOpenBoostRpm(ShotZone zone, int balls) {
+        // The sheet marks multi-ball rows for a small increase, except A3 at three balls.
+        // B3 is estimated from A3. The unzoned/manual modes keep their existing boost.
+        if (zone == null) return OPEN_STOPPER_BOOST_RPM;
+        if (!Double.isFinite(rpmForZone(zone, balls)) || balls < 2
+                || (balls == 3 && (zone == ShotZone.A3 || zone == ShotZone.B3))) return 0;
+        return OPEN_STOPPER_BOOST_RPM;
     }
 
     // Convert measured motor current to an estimated
@@ -759,7 +676,7 @@ public class FlywheelMotor {
 
         if (amps < 2.0) return 0;
         if (amps < 3.5) return 1;
-        if (amps < TWO_TO_THREE_AMPS) return 2;
+        if (amps < 4.0) return 2;
         if (amps < 5.0) return 3;
 
         return 4;
@@ -788,47 +705,11 @@ public class FlywheelMotor {
         ballEstimateFresh = false;
     }
 
-    private void updateBallEstimate() {
-        rawCurrentAmps = flywheelMotor.getCurrent(
-                CurrentUnit.AMPS
-        );
-
-        double command = velocityControl
-                ? commandedTicksPerSecond
-                : flywheelMotor.getPower();
-
-        if (!flywheelRunning || command <= 0) {
+    private void updateBallEstimate(double transferAmps) {
+        rawCurrentAmps = transferAmps;
+        if (!Double.isFinite(transferAmps) || transferAmps < 0) {
             resetCurrentWindow();
-
             estimatedBallCount = -1;
-            lastEstimatorCommand = Double.NaN;
-
-            return;
-        }
-
-        if (Double.compare(
-                command,
-                lastEstimatorCommand
-        ) != 0) {
-
-            resetCurrentWindow();
-            lastEstimatorCommand = command;
-        }
-
-        // Do not count acceleration current as balls.
-        boolean speedStable = !velocityControl
-                || (hasValidMotorProfile()
-                && !velocityLimited
-                && Math.abs(
-                toFlywheelRpm(flywheelMotor.getVelocity())
-                        - toFlywheelRpm(commandedTicksPerSecond)
-        ) <= ESTIMATOR_RPM_TOLERANCE);
-
-        if (!speedStable
-                || !Double.isFinite(rawCurrentAmps)
-                || rawCurrentAmps < 0) {
-
-            resetCurrentWindow();
             return;
         }
 
@@ -838,11 +719,7 @@ public class FlywheelMotor {
             currentStableSince = now;
         }
 
-        long settleTime = velocityControl
-                ? CURRENT_SETTLE_NANOS
-                : POWER_MODE_SETTLE_NANOS;
-
-        if (now - currentStableSince < settleTime) {
+        if (now - currentStableSince < CURRENT_SETTLE_NANOS) {
             return;
         }
 
@@ -873,7 +750,7 @@ public class FlywheelMotor {
 
         if (now - candidateSince >= BALL_CONFIRM_NANOS) {
             estimatedBallCount = candidateBallCount;
-            ballEstimateFresh = true;
+            ballEstimateFresh = estimatedBallCount >= 0;
 
         } else {
             ballEstimateFresh = false;
@@ -930,14 +807,12 @@ public class FlywheelMotor {
                 "Flywheel: left trigger toggles on/off."
         );
 
-        if (sharedPoseRequested) {
+        if (heatMapEnabled) {
             telemetry.addData(
                     "Flywheel RPM source",
-                    sharedPinpoint == null
-                            ? "Legacy distance curve (no Pinpoint)"
-                            : usingDistanceFallback
+                    usingDistanceFallback
                             ? "Legacy distance curve (fallback)"
-                            : "Shared Pinpoint / heat map"
+                            : "Heat map"
             );
 
             telemetry.addData(
@@ -946,31 +821,33 @@ public class FlywheelMotor {
             );
         }
 
-        telemetry.addData(
-                "Flywheel current draw",
-                "%.2f A",
-                rawCurrentAmps
-        );
+        if (heatMapEnabled) {
+            telemetry.addData(
+                    "Transfer sample",
+                    "%.2f A",
+                    rawCurrentAmps
+            );
 
-        telemetry.addData(
-                "Flywheel filtered current",
-                Double.isFinite(filteredCurrentAmps)
-                        ? String.format(
-                        "%.2f A",
-                        filteredCurrentAmps
-                )
-                        : "Settling"
-        );
+            telemetry.addData(
+                    "Filtered transfer current",
+                    Double.isFinite(filteredCurrentAmps)
+                            ? String.format(
+                            "%.2f A",
+                            filteredCurrentAmps
+                    )
+                            : "Settling"
+            );
 
-        telemetry.addData(
-                "Estimated balls",
-                estimatedBallCount < 0
-                        ? "Unknown"
-                        : estimatedBallCount
-                        + (ballEstimateFresh
-                        ? ""
-                        : " (last confirmed)")
-        );
+            telemetry.addData(
+                    "Estimated balls",
+                    estimatedBallCount < 0
+                            ? "Unknown"
+                            : estimatedBallCount
+                            + (ballEstimateFresh
+                            ? ""
+                            : " (last confirmed)")
+            );
+        }
 
         if (coordinateMode) {
             telemetry.addData(
@@ -1080,7 +957,7 @@ public class FlywheelMotor {
     public void addInitializationTelemetry(
             Telemetry telemetry
     ) {
-        if (sharedPoseRequested) {
+        if (heatMapEnabled) {
             telemetry.addData(
                     "Flywheel selected alliance",
                     alliance
@@ -1088,11 +965,9 @@ public class FlywheelMotor {
 
             telemetry.addData(
                     "Flywheel RPM source",
-                    sharedPinpoint == null
-                            ? "Legacy distance curve (no Pinpoint)"
-                            : usingDistanceFallback
+                    usingDistanceFallback
                             ? "Legacy distance curve (fallback)"
-                            : "Shared Pinpoint / heat map"
+                            : "Heat map"
             );
         }
 
@@ -1125,6 +1000,7 @@ public class FlywheelMotor {
 
     public void stop() {
         flywheelRunning = false;
+        stopperOpenSince = -1;
 
         readyToFeed = false;
         withinShotSpeedSince = -1;
@@ -1132,7 +1008,7 @@ public class FlywheelMotor {
         resetCurrentWindow();
 
         estimatedBallCount = -1;
-        lastEstimatorCommand = Double.NaN;
+        heldHeatMapRpm = Double.NaN;
         rawCurrentAmps = Double.NaN;
 
         applyOutput();
@@ -1180,7 +1056,8 @@ public class FlywheelMotor {
 
         return isReadyToFeed()
                 ? "READY TO FEED"
-                : "WAITING FOR SHOT RPM";
+                : String.format("WAITING FOR SHOT RPM (%+.0f RPM error)",
+                toFlywheelRpm(flywheelMotor.getVelocity()) - targetRpm);
     }
 
     private void applyOutput() {

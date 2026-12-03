@@ -28,7 +28,7 @@ public class PollenTrackingTest extends LinearOpMode {
         PollenTurret turret = new PollenTurret(hardwareMap, pinpoint, ALLIANCE);
 
         FlywheelMotor flywheelMotor =
-                FlywheelMotor.forDistanceBasedRpm(hardwareMap, ALLIANCE);
+                new FlywheelMotor(hardwareMap, FlywheelMotor.Alliance.valueOf(ALLIANCE.name()));
 
         FlywheelStopper flywheelStopper =
                 new FlywheelStopper(hardwareMap, false);
@@ -49,9 +49,9 @@ public class PollenTrackingTest extends LinearOpMode {
                 }
 
                 drive.addInitializationTelemetry(telemetry);
-                telemetry.addLine("D-pad down switches the mapped HIVE opening when aiming with Pinpoint.");
                 flywheelMotor.addInitializationTelemetry(telemetry);
                 telemetry.addLine("Flywheel: left trigger toggles on/off.");
+                telemetry.addLine("Run the transfer forward to estimate the load before holding B/Circle.");
                 telemetry.addLine("Hold B/Circle to spin up and feed once measured RPM is ready.");
 
                 telemetry.update();
@@ -69,10 +69,6 @@ public class PollenTrackingTest extends LinearOpMode {
                 intakeMotor.update(gamepad1);
                 intakeServos.update(gamepad1);
 
-                if (gamepad1.dpadDownWasPressed()) {
-                    turret.toggleMappedOpening();
-                }
-
                 turret.update();
 
                 double distanceInches = pinpoint.isReady()
@@ -81,9 +77,15 @@ public class PollenTrackingTest extends LinearOpMode {
                         pinpoint.getYInches())
                         : Double.NaN;
 
-                flywheelMotor.updateForDistance(
+                Boolean audience = turret.getSelectedAudienceCell();
+                FlywheelMotor.HiveSide side = audience == null ? null
+                        : audience ? FlywheelMotor.HiveSide.AUDIENCE : FlywheelMotor.HiveSide.BACK;
+                flywheelMotor.updateForTracking(
                         gamepad1,
+                        pinpoint.getPose(),
+                        side,
                         distanceInches,
+                        intakeMotor.getForwardTransferCurrentAmps(),
                         flywheelStopper.isOpen());
 
                 flywheelStopper.update(

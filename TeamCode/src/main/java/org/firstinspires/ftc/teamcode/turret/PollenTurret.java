@@ -350,6 +350,10 @@ public final class PollenTurret {
         return mappedOpeningDistanceInches(alliance, robotXInches, robotYInches, Boolean.TRUE.equals(tracker.row));
     }
 
+    public Boolean getSelectedAudienceCell() {
+        return tracker.row;
+    }
+
     public void toggleMappedOpening() {
         tracker.toggleMappedOpening();
     }

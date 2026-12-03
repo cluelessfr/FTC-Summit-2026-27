@@ -49,6 +49,10 @@ public class IntakeMotor {
         applyPower();
     }
 
+    public double getForwardTransferCurrentAmps() {
+        return running && direction > 0 ? transferMotor.getCurrent(CurrentUnit.AMPS) : Double.NaN;
+    }
+
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Intake & Transfer", running ? "ON" : "OFF");
         telemetry.addData("Transfer current draw", "%.2f A", transferMotor.getCurrent(CurrentUnit.AMPS));
