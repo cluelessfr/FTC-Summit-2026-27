@@ -24,9 +24,7 @@ import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class RepLiteDetProcessor implements VisionProcessor {
 
@@ -128,36 +126,33 @@ public class RepLiteDetProcessor implements VisionProcessor {
             }
         }
 
-        // Standard TFLite SSD/Det post-processed 4-tensor outputs
-        int numOutputs = interpreter.getOutputTensorCount();
         List<Detection> results = new ArrayList<>();
 
-        if (numOutputs >= 4) {
-            int maxDetections = interpreter.getOutputTensor(0).shape()[1];
-            float[][][] boxes = new float[1][maxDetections][4];
-            float[][] classes = new float[1][maxDetections];
-            float[][] scores = new float[1][maxDetections];
-            float[] count = new float[1];
+        // Handle single output tensor matching model shape [1, 20] (or similar 2D layout)
+        Tensor outputTensor = interpreter.getOutputTensor(0);
+        int[] outputShape = outputTensor.shape();
 
-            Map<Integer, Object> outputMap = new HashMap<>();
-            outputMap.put(0, boxes);
-            outputMap.put(1, classes);
-            outputMap.put(2, scores);
-            outputMap.put(3, count);
+        if (outputShape.length == 2) {
+            int batchSize = outputShape[0];
+            int features = outputShape[1];
 
-            interpreter.runForMultipleInputsOutputs(new Object[]{inputBuffer}, outputMap);
+            float[][] outputBuffer = new float[batchSize][features];
+            interpreter.run(inputBuffer, outputBuffer);
 
-            int n = Math.min(maxDetections, (int) count[0]);
-            for (int i = 0; i < n; i++) {
-                float score = scores[0][i];
-                int classIdx = (int) classes[0][i];
-                if (score >= minConfidence && classIdx >= 0 && classIdx < LABELS.length) {
-                    // TFLite SSD boxes are [ymin, xmin, ymax, xmax] normalized 0..1
-                    float top = boxes[0][i][0] * frameH;
-                    float left = boxes[0][i][1] * frameW;
-                    float bottom = boxes[0][i][2] * frameH;
-                    float right = boxes[0][i][3] * frameW;
-                    results.add(new Detection(LABELS[classIdx], score, new RectF(left, top, right, bottom)));
+            // If your model output maps to specific bounding box structure or classification scores:
+            // Adjust parsing here depending on how your specific model packs detection data into [1, 20].
+            // Example fallback assumption mapping top entries if formatted accordingly:
+            for (int i = 0; i < features; i += 5) { // Adjust step size based on your model schema if needed
+                if (i + 3 < features) {
+                    float left = outputBuffer[0][i] * frameW;
+                    float top = outputBuffer[0][i + 1] * frameH;
+                    float right = outputBuffer[0][i + 2] * frameW;
+                    float bottom = outputBuffer[0][i + 3] * frameH;
+                    float score = (i + 4 < features) ? outputBuffer[0][i + 4] : 1.0f;
+
+                    if (score >= minConfidence) {
+                        results.add(new Detection("Pollen", score, new RectF(left, top, right, bottom)));
+                    }
                 }
             }
         }
