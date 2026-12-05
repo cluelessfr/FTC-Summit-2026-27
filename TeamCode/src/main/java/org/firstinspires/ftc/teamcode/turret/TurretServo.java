@@ -8,7 +8,8 @@ import com.qualcomm.robotcore.util.Range;
 
 /** Initializes a positional turret servo and converts between angles and commands. */
 public final class TurretServo {
-    // goBILDA 2000-0025-0003 in default positional mode.
+    public static final String POLLEN_SERVO_MODEL = "goBILDA 25-4 Super Speed (2000-0025-0004)";
+    // Standard 300-degree Super Speed in default positional mode.
     private static final double POLLEN_HOME_PULSE_US = 1500;
     private static final double POLLEN_SHAFT_DEGREES_PER_US = 0.15;
     private static final double POLLEN_GEAR_RATIO = 5.4 / 3.5;

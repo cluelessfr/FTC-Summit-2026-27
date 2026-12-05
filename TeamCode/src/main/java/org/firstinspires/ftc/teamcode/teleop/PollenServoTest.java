@@ -19,6 +19,7 @@ public class PollenServoTest extends LinearOpMode {
         int maxPulse = calibration.commandedPulseMicros(1);
         int pulse = home;
 
+        telemetry.addData("Expected servo", TurretServo.POLLEN_SERVO_MODEL);
         telemetry.addLine("GP1 D-pad left/right: one 17 us step per press.");
         telemetry.addLine("Hold right bumper for 1 us steps. D-pad up returns to home.");
         telemetry.addData("Home command", "%d us", home);

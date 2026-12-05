@@ -33,10 +33,10 @@ public final class PollenTurret {
     private static final double STEADY_MAP_AIM_SECONDS = 0.15;
     private static final double MAP_REVERSAL_ERROR_DEGREES = 3;
     private static final double MAP_REVERSAL_SPEED_DEGREES_PER_SECOND = 80;
-    // Keep the loaded command profile below the 25-3's 4.8 V no-load rating of about 545 degrees/s.
+    // Keep the proven loaded motion profile until shaft response is measured on the 25-4.
     private static final double SHAFT_SPEED = 360.0;
     private static final double SHAFT_ACCEL = 1800.0;
-    private static final double SERVO_RESPONSE = 0.030;
+    private static final double SERVO_RESPONSE = 0.030; // Exposure estimate, not a datasheet travel time.
     // Estimate the moving shaft from recent commands around the existing 30 ms response.
     private static final double SERVO_EXPOSURE_HALF_WINDOW = 0.012;
     private static final double ROTATION_LEAD_SECONDS = 0.050;
