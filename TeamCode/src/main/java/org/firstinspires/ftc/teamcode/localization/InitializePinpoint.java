@@ -25,6 +25,7 @@ public class InitializePinpoint {
     private final double xPodOffsetMm;
     private final double yPodOffsetMm;
     private long poseFrameId;
+    private long poseSampleNanos;
 
     public InitializePinpoint(HardwareMap hardwareMap) {
         this(hardwareMap, FIELD_CENTER_INCHES, FIELD_CENTER_INCHES);
@@ -61,11 +62,18 @@ public class InitializePinpoint {
             pinpoint.setHeading(DEFAULT_FIELD_HEADING_RADIANS, AngleUnit.RADIANS);
         }
 
-        pinpoint.update();
+        update();
     }
 
     public void update() {
+        long readStarted = System.nanoTime();
         pinpoint.update();
+        poseSampleNanos = readStarted + (System.nanoTime() - readStarted) / 2;
+    }
+
+    /** Estimate the time the cached bulk sample was read, in the monotonic clock. */
+    public long getPoseSampleNanos() {
+        return poseSampleNanos;
     }
 
     /** Cached pose only; the OpMode remains responsible for update(). */

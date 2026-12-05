@@ -51,8 +51,8 @@ public class PollenTrackingTest extends LinearOpMode {
                 drive.addInitializationTelemetry(telemetry);
                 flywheelMotor.addInitializationTelemetry(telemetry);
                 telemetry.addLine("Flywheel: left trigger toggles on/off.");
-                telemetry.addLine("Run the transfer forward to estimate the load before holding B/Circle.");
-                telemetry.addLine("Hold B/Circle to spin up and feed once measured RPM is ready.");
+                telemetry.addLine("Transfer current selects one- or two-ball RPM. Otherwise uses four-ball RPM.");
+                telemetry.addLine("Hold B/Circle to open the stopper. Check flywheel RPM and aim before feeding.");
 
                 telemetry.update();
                 idle();
@@ -88,9 +88,7 @@ public class PollenTrackingTest extends LinearOpMode {
                         intakeMotor.getForwardTransferCurrentAmps(),
                         flywheelStopper.isOpen());
 
-                flywheelStopper.update(
-                        gamepad1,
-                        flywheelMotor.isReadyToFeed());
+                flywheelStopper.update(gamepad1);
 
                 turret.addTelemetry(telemetry);
                 flywheelStopper.addTelemetry(telemetry);

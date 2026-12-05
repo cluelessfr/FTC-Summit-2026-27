@@ -10,12 +10,14 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 public class FlywheelMotor {
 
     private static final double TRIGGER_THRESHOLD = 0.5;
+    private static final float TRIGGER_RELEASE_THRESHOLD = 0.4f;
     private static final int POWER_STEP_PERCENT = 5;
 
     private static final double STANDBY_RPM_OFFSET = 150;
@@ -26,6 +28,7 @@ public class FlywheelMotor {
     private static final double FEED_RPM_TOLERANCE = 75;
     private static final double FEED_RPM_RELEASE_TOLERANCE = 125;
     private static final long FEED_SETTLE_NANOS = 100_000_000L;
+    private static final long MAX_FEED_SAMPLE_GAP_NANOS = 100_000_000L;
 
     // Original distance-based RPM curve, used as a fallback.
     private static final double MIN_PLANNER_DISTANCE_INCHES = 17.48;
@@ -73,14 +76,7 @@ public class FlywheelMotor {
             {2450, 2700, 2650, 2750}  // B6
     };
 
-    // Current-based ball estimation.
-    private static final double CURRENT_FILTER_SECONDS = 0.12;
-
-    private static final long CURRENT_SETTLE_NANOS =
-            200_000_000L;
-
-    private static final long BALL_CONFIRM_NANOS =
-            150_000_000L;
+    private static final int DEFAULT_CALIBRATION_BALL_COUNT = 4;
 
     // Motor configuration.
     private static final String YELLOW_JACKET_PROFILE_TAG =
@@ -112,6 +108,7 @@ public class FlywheelMotor {
     private boolean velocityLimited;
 
     private long withinShotSpeedSince = -1;
+    private long lastFeedSampleNanos = -1;
     private long stopperOpenSince = -1;
     private boolean readyToFeed;
 
@@ -127,20 +124,8 @@ public class FlywheelMotor {
     private double fieldX = Double.NaN;
     private double fieldY = Double.NaN;
 
-    // Ball estimation state.
-    private int calibrationBallCount = 1;
-    private int estimatedBallCount = -1;
-    private int candidateBallCount = -1;
-
-    private long candidateSince = -1;
-    private long currentStableSince = -1;
-    private long lastCurrentSample = -1;
-
-    private double rawCurrentAmps = Double.NaN;
-    private double filteredCurrentAmps = Double.NaN;
-
-    private boolean ballEstimateFresh;
     private double heldHeatMapRpm = Double.NaN;
+    private int calibrationBallCount = DEFAULT_CALIBRATION_BALL_COUNT;
 
     public FlywheelMotor(HardwareMap hardwareMap) {
         this(hardwareMap, false);
@@ -258,14 +243,12 @@ public class FlywheelMotor {
     }
 
     private void updateTrigger(Gamepad gamepad) {
-        boolean togglePressed =
-                gamepad.left_trigger >= TRIGGER_THRESHOLD;
-
-        if (togglePressed && !lastPress) {
-            flywheelRunning = !flywheelRunning;
+        if (gamepad.left_trigger >= TRIGGER_THRESHOLD) {
+            if (!lastPress) flywheelRunning = !flywheelRunning;
+            lastPress = true;
+        } else if (gamepad.left_trigger <= TRIGGER_RELEASE_THRESHOLD) {
+            lastPress = false;
         }
-
-        lastPress = togglePressed;
     }
 
     public void update(Gamepad gamepad) {
@@ -285,17 +268,28 @@ public class FlywheelMotor {
     public void updateForTracking(Gamepad gamepad, Pose2D pose, HiveSide side,
                                   double distanceInches, double transferAmps, boolean stopperOpen) {
         updateTrigger(gamepad);
-        // Sample the forward-running transfer before selecting the RPM row.
-        updateBallEstimate(stopperOpen ? Double.NaN : transferAmps);
 
-        coordinateMode = pose != null;
         fieldX = pose == null ? Double.NaN : officialXFromPinpoint(pose.getY(DistanceUnit.INCH));
         fieldY = pose == null ? Double.NaN : officialYFromPinpoint(pose.getX(DistanceUnit.INCH));
-        if (!gamepad.circle || !flywheelRunning) heldHeatMapRpm = Double.NaN;
+        coordinateMode = pose != null && Double.isFinite(fieldX) && Double.isFinite(fieldY)
+                && Double.isFinite(pose.getHeading(AngleUnit.RADIANS));
+        if (!coordinateMode || side == null) {
+            heldHeatMapRpm = Double.NaN;
+            activeHiveSide = null;
+            activeShotZone = null;
+            usingDistanceFallback = false;
+            applyRpmRequest(gamepad, Double.NaN, stopperOpen);
+            return;
+        }
+        boolean cellChanged = side != activeHiveSide;
+        if (cellChanged) clearFeedReadiness();
+        if (!gamepad.circle || !flywheelRunning || cellChanged) {
+            heldHeatMapRpm = Double.NaN;
+        }
         if (!Double.isFinite(heldHeatMapRpm)) {
             activeHiveSide = side;
             activeShotZone = zoneForCoordinates(fieldX, fieldY, alliance, side);
-            calibrationBallCount = ballEstimateFresh ? Math.max(1, estimatedBallCount) : 1;
+            calibrationBallCount = calibrationBallsForCurrent(transferAmps);
             double rpm = rpmForZone(activeShotZone, calibrationBallCount);
             usingDistanceFallback = !Double.isFinite(rpm);
             if (usingDistanceFallback) rpm = rpmForDistance(distanceInches);
@@ -316,8 +310,8 @@ public class FlywheelMotor {
     public static double officialYFromPinpoint(
             double pinpointX
     ) {
-        // Sheet rows run top (Blue) to bottom (Red).
-        return FIELD_HALF_INCHES - pinpointX;
+        // The sheet puts Blue above Red. In the shared pose Blue has the larger X.
+        return pinpointX - FIELD_HALF_INCHES;
     }
 
     public void updateForRpm(
@@ -367,9 +361,7 @@ public class FlywheelMotor {
 
         usingDistanceFallback = false;
         activeShotZone = zone;
-
-        calibrationBallCount =
-                Math.max(1, estimatedBallCount);
+        calibrationBallCount = DEFAULT_CALIBRATION_BALL_COUNT;
 
         applyRpmRequest(
                 gamepad,
@@ -600,15 +592,15 @@ public class FlywheelMotor {
     ) {
         fullShotSpeed = gamepad.circle;
         long now = System.nanoTime();
-        if (!fullShotSpeed || !flywheelRunning || !stopperOpen) {
+        double previousBaseShotRpm = baseShotRpm;
+        baseShotRpm = Double.isFinite(rpm) && rpm >= 0
+                ? Math.min(MAX_SHOT_RPM, rpm)
+                : Double.NaN;
+        if (!fullShotSpeed || !flywheelRunning || !stopperOpen || !Double.isFinite(baseShotRpm)) {
             stopperOpenSince = -1;
         } else if (stopperOpenSince == -1) {
             stopperOpenSince = now;
         }
-
-        baseShotRpm = Double.isFinite(rpm) && rpm >= 0
-                ? Math.min(MAX_SHOT_RPM, rpm)
-                : Double.NaN;
 
         targetRpm = stopperOpenSince != -1
                 && now - stopperOpenSince >= STOPPER_BOOST_DELAY_NANOS
@@ -620,6 +612,12 @@ public class FlywheelMotor {
                 : baseShotRpm;
 
         applyOutput();
+
+        if (Double.compare(previousBaseShotRpm, baseShotRpm) != 0
+                || (lastFeedSampleNanos != -1 && now - lastFeedSampleNanos >= MAX_FEED_SAMPLE_GAP_NANOS)) {
+            clearFeedReadiness();
+        }
+        lastFeedSampleNanos = now;
 
         boolean canFeed =
                 fullShotSpeed
@@ -643,8 +641,7 @@ public class FlywheelMotor {
                 || !(Math.abs(measuredRpm - targetRpm)
                 <= tolerance)) {
 
-            withinShotSpeedSince = -1;
-            readyToFeed = false;
+            clearFeedReadiness();
 
         } else if (!readyToFeed) {
 
@@ -658,6 +655,11 @@ public class FlywheelMotor {
         }
     }
 
+    private void clearFeedReadiness() {
+        withinShotSpeedSince = -1;
+        readyToFeed = false;
+    }
+
     static double postOpenBoostRpm(ShotZone zone, int balls) {
         // The sheet marks multi-ball rows for a small increase, except A3 at three balls.
         // B3 is estimated from A3. The unzoned/manual modes keep their existing boost.
@@ -669,6 +671,11 @@ public class FlywheelMotor {
 
     // Convert measured motor current to an estimated
     // number of pollen balls.
+    static int calibrationBallsForCurrent(double amps) {
+        int estimate = estimateBallsFromCurrent(amps);
+        return estimate == 1 || estimate == 2 ? estimate : DEFAULT_CALIBRATION_BALL_COUNT;
+    }
+
     public static int estimateBallsFromCurrent(double amps) {
         if (!Double.isFinite(amps) || amps < 0) {
             return -1;
@@ -680,81 +687,6 @@ public class FlywheelMotor {
         if (amps < 5.0) return 3;
 
         return 4;
-    }
-
-    public int getEstimatedBallCount() {
-        return estimatedBallCount;
-    }
-
-    public boolean isBallEstimateFresh() {
-        return ballEstimateFresh;
-    }
-
-    public double getFilteredCurrentAmps() {
-        return filteredCurrentAmps;
-    }
-
-    private void resetCurrentWindow() {
-        currentStableSince = -1;
-        lastCurrentSample = -1;
-
-        filteredCurrentAmps = Double.NaN;
-
-        candidateBallCount = -1;
-        candidateSince = -1;
-        ballEstimateFresh = false;
-    }
-
-    private void updateBallEstimate(double transferAmps) {
-        rawCurrentAmps = transferAmps;
-        if (!Double.isFinite(transferAmps) || transferAmps < 0) {
-            resetCurrentWindow();
-            estimatedBallCount = -1;
-            return;
-        }
-
-        long now = System.nanoTime();
-
-        if (currentStableSince < 0) {
-            currentStableSince = now;
-        }
-
-        if (now - currentStableSince < CURRENT_SETTLE_NANOS) {
-            return;
-        }
-
-        // Exponential moving average.
-        if (lastCurrentSample < 0) {
-            filteredCurrentAmps = rawCurrentAmps;
-
-        } else {
-            double dt = (now - lastCurrentSample) / 1e9;
-
-            double alpha =
-                    1.0 - Math.exp(-dt / CURRENT_FILTER_SECONDS);
-
-            filteredCurrentAmps += alpha
-                    * (rawCurrentAmps - filteredCurrentAmps);
-        }
-
-        lastCurrentSample = now;
-
-        int candidate = estimateBallsFromCurrent(
-                filteredCurrentAmps
-        );
-
-        if (candidate != candidateBallCount) {
-            candidateBallCount = candidate;
-            candidateSince = now;
-        }
-
-        if (now - candidateSince >= BALL_CONFIRM_NANOS) {
-            estimatedBallCount = candidateBallCount;
-            ballEstimateFresh = estimatedBallCount >= 0;
-
-        } else {
-            ballEstimateFresh = false;
-        }
     }
 
     public boolean isReadyToFeed() {
@@ -818,34 +750,6 @@ public class FlywheelMotor {
             telemetry.addData(
                     "Flywheel selected alliance",
                     alliance
-            );
-        }
-
-        if (heatMapEnabled) {
-            telemetry.addData(
-                    "Transfer sample",
-                    "%.2f A",
-                    rawCurrentAmps
-            );
-
-            telemetry.addData(
-                    "Filtered transfer current",
-                    Double.isFinite(filteredCurrentAmps)
-                            ? String.format(
-                            "%.2f A",
-                            filteredCurrentAmps
-                    )
-                            : "Settling"
-            );
-
-            telemetry.addData(
-                    "Estimated balls",
-                    estimatedBallCount < 0
-                            ? "Unknown"
-                            : estimatedBallCount
-                            + (ballEstimateFresh
-                            ? ""
-                            : " (last confirmed)")
             );
         }
 
@@ -1002,14 +906,10 @@ public class FlywheelMotor {
         flywheelRunning = false;
         stopperOpenSince = -1;
 
-        readyToFeed = false;
-        withinShotSpeedSince = -1;
+        clearFeedReadiness();
+        lastFeedSampleNanos = -1;
 
-        resetCurrentWindow();
-
-        estimatedBallCount = -1;
         heldHeatMapRpm = Double.NaN;
-        rawCurrentAmps = Double.NaN;
 
         applyOutput();
     }
