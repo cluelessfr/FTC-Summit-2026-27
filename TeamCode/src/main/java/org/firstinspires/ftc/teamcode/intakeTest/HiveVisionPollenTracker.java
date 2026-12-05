@@ -16,9 +16,10 @@ import java.util.List;
 public class HiveVisionPollenTracker extends LinearOpMode {
 
     private static final float MIN_CONFIDENCE = 0.50f;
-    private static final double MAX_MATCH_DISTANCE = 65.0;
-    private static final long TRACK_TIMEOUT_MS = 1500;
-    private static final int CONFIRMATION_FRAMES = 3;
+    private static final double MAX_MATCH_DISTANCE = 130.0;
+    private static final double MIN_SEPARATION_DISTANCE = 35.0;
+    private static final long TRACK_TIMEOUT_MS = 2000;
+    private static final int CONFIRMATION_FRAMES = 4;
 
     private final ArrayList<PollenTrack> tracks = new ArrayList<>();
     private int totalPollenCount = 0;
@@ -79,6 +80,20 @@ public class HiveVisionPollenTracker extends LinearOpMode {
                     double centerX = det.box.centerX();
                     double centerY = det.box.centerY();
 
+                    // 1. Skip duplicate overlapping boxes on a pollen piece already matched this frame
+                    boolean isDuplicateBox = false;
+                    for (PollenTrack track : tracks) {
+                        if (track.matched
+                                && Math.hypot(centerX - track.x, centerY - track.y) < MIN_SEPARATION_DISTANCE) {
+                            isDuplicateBox = true;
+                            break;
+                        }
+                    }
+                    if (isDuplicateBox) {
+                        continue;
+                    }
+
+                    // 2. Match to closest unmatched existing track
                     PollenTrack bestMatch = null;
                     double closestDistance = MAX_MATCH_DISTANCE;
 
