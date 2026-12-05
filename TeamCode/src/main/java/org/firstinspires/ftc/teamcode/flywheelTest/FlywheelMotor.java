@@ -734,6 +734,16 @@ public class FlywheelMotor {
         }
     }
 
+    public void addShotSelectionTelemetry(Telemetry telemetry) {
+        if (!hasRpmTarget()) {
+            telemetry.addData("Shot RPM selection", "Waiting for target");
+        } else if (usingDistanceFallback) {
+            telemetry.addData("Shot RPM selection", "Distance fallback / %.0f RPM", targetRpm);
+        } else if (activeShotZone != null) {
+            telemetry.addData("Shot RPM selection", "Heat map %s / %.0f RPM", activeShotZone, targetRpm);
+        }
+    }
+
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addLine(
                 "Flywheel: left trigger toggles on/off."
@@ -755,7 +765,7 @@ public class FlywheelMotor {
 
         if (coordinateMode) {
             telemetry.addData(
-                    "Flywheel field position (in)",
+                    "Flywheel lookup frame (in)",
                     "%.1f, %.1f",
                     fieldX,
                     fieldY

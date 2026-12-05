@@ -4,6 +4,9 @@ package org.firstinspires.ftc.teamcode.teleop;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.driveTrain.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelMotor;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelStopper;
@@ -71,10 +74,10 @@ public class PollenTrackingTest extends LinearOpMode {
 
                 turret.update();
 
-                double distanceInches = pinpoint.isReady()
+                Pose2D pose = pinpoint.getPose();
+                double distanceInches = pose != null
                         ? turret.getMappedOpeningDistanceInches(
-                        pinpoint.getXInches(),
-                        pinpoint.getYInches())
+                        pose.getX(DistanceUnit.INCH), pose.getY(DistanceUnit.INCH))
                         : Double.NaN;
 
                 Boolean audience = turret.getSelectedAudienceCell();
@@ -82,7 +85,7 @@ public class PollenTrackingTest extends LinearOpMode {
                         : audience ? FlywheelMotor.HiveSide.AUDIENCE : FlywheelMotor.HiveSide.BACK;
                 flywheelMotor.updateForTracking(
                         gamepad1,
-                        pinpoint.getPose(),
+                        pose,
                         side,
                         distanceInches,
                         intakeMotor.getForwardTransferCurrentAmps(),
@@ -90,6 +93,14 @@ public class PollenTrackingTest extends LinearOpMode {
 
                 flywheelStopper.update(gamepad1);
 
+                if (pose != null) {
+                    telemetry.addData("Pinpoint pose", "(%.1f, %.1f) in / %.1f deg",
+                            pose.getX(DistanceUnit.INCH), pose.getY(DistanceUnit.INCH),
+                            pose.getHeading(AngleUnit.DEGREES));
+                } else {
+                    telemetry.addData("Pinpoint pose", "Waiting for pose");
+                }
+                flywheelMotor.addShotSelectionTelemetry(telemetry);
                 turret.addTelemetry(telemetry);
                 flywheelStopper.addTelemetry(telemetry);
                 flywheelMotor.addTelemetry(telemetry);
