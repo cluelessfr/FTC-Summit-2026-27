@@ -32,6 +32,15 @@ public class InitializePinpoint {
     }
 
     public InitializePinpoint(HardwareMap hardwareMap, double defaultXInches, double defaultYInches) {
+        this(hardwareMap, defaultXInches, defaultYInches, true);
+    }
+
+    public static InitializePinpoint forTurnCalibration(HardwareMap hardwareMap) {
+        return new InitializePinpoint(hardwareMap, FIELD_CENTER_INCHES, FIELD_CENTER_INCHES, false);
+    }
+
+    private InitializePinpoint(HardwareMap hardwareMap, double defaultXInches, double defaultYInches,
+                               boolean initializeFieldPose) {
         PinpointConfig config = Constants.localizerConfig;
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, config.name.get());
         defaultStartLabel = defaultXInches == FIELD_CENTER_INCHES && defaultYInches == FIELD_CENTER_INCHES
@@ -49,14 +58,14 @@ public class InitializePinpoint {
         }
         pinpoint.setEncoderDirections(config.xPodDirection.get(), config.yPodDirection.get());
 
-        autonomousPoseRestored = LatestPose.getHasPose();
+        autonomousPoseRestored = initializeFieldPose && LatestPose.getHasPose();
         if (autonomousPoseRestored) {
             DistanceUnit autoUnits = config.globalDistanceUnit.get();
             pinpoint.setPosX(LatestPose.getX(), autoUnits);
             pinpoint.setPosY(LatestPose.getY(), autoUnits);
             pinpoint.setHeading(LatestPose.getHeading(), AngleUnit.RADIANS);
             LatestPose.clearPose();
-        } else {
+        } else if (initializeFieldPose) {
             pinpoint.setPosX(defaultXInches, DistanceUnit.INCH);
             pinpoint.setPosY(defaultYInches, DistanceUnit.INCH);
             pinpoint.setHeading(DEFAULT_FIELD_HEADING_RADIANS, AngleUnit.RADIANS);
