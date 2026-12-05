@@ -135,9 +135,9 @@ public class HiveVisionProcessor implements VisionProcessor {
                     scoresIdx = second;
                     classesIdx = first;
                 } else if (boxesIdx == 1 && numIdx == 2) {
-                    // Matches Hive Vision Limelight3A export: [scores, boxes, num, classes]
-                    scoresIdx = 0;
-                    classesIdx = 3;
+                    // Verified from Model Info: 0=:1(classes), 1=:3(boxes), 2=:0(num), 3=:2(scores)
+                    classesIdx = 0;
+                    scoresIdx = 3;
                 } else {
                     // Standard TF2 SSD order: [boxes, classes, scores, num]
                     classesIdx = first;
