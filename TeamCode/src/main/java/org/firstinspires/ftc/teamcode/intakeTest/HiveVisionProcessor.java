@@ -13,7 +13,9 @@ import org.firstinspires.ftc.vision.VisionProcessor;
 import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
+import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.Interpreter;
+import org.tensorflow.lite.Tensor;
 
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -32,7 +34,7 @@ public class HiveVisionProcessor implements VisionProcessor {
         public final int classId;
         public final String label;
         public final float confidence;
-        public final RectF box; // Camera pixel coordinates
+        public final RectF box;
 
         public Detection(int classId, String label, float confidence, RectF box) {
             this.classId = classId;
@@ -50,17 +52,22 @@ public class HiveVisionProcessor implements VisionProcessor {
     private final float minConfidence;
     private Interpreter interpreter;
     private ByteBuffer inputBuffer;
+    private DataType inputDataType = DataType.UINT8;
 
-    private int boxesIdx = 0;
-    private int classesIdx = 1;
-    private int scoresIdx = 2;
-    private int numIdx = 3;
+    // Hive Vision v2 Limelight3A TFLite default output order:
+    // 0: scores [1, 25], 1: boxes [1, 25, 4], 2: num [1], 3: classes [1, 25]
+    private int scoresIdx = 0;
+    private int boxesIdx = 1;
+    private int numIdx = 2;
+    private int classesIdx = 3;
 
     private final Mat resizedMat = new Mat();
     private final Mat rgbMat = new Mat();
     private byte[] rgbBytes;
 
     private volatile List<Detection> latestDetections = new ArrayList<>();
+    private volatile String tensorDebugInfo = "Not initialized";
+
     private final Paint boxPaint = new Paint();
     private final Paint textPaint = new Paint();
 
@@ -72,7 +79,7 @@ public class HiveVisionProcessor implements VisionProcessor {
         boxPaint.setStrokeWidth(4.0f);
 
         textPaint.setColor(Color.YELLOW);
-        textPaint.setTextSize(28.0f);
+        textPaint.setTextSize(26.0f);
         textPaint.setStyle(Paint.Style.FILL);
     }
 
@@ -86,27 +93,61 @@ public class HiveVisionProcessor implements VisionProcessor {
             options.setNumThreads(4);
             interpreter = new Interpreter(modelBuffer, options);
 
-            // Model expects uint8 [1, 300, 300, 3]
+            Tensor inTensor = interpreter.getInputTensor(0);
+            inputDataType = inTensor.dataType();
+
             inputBuffer = ByteBuffer.allocateDirect(INPUT_SIZE * INPUT_SIZE * 3);
             inputBuffer.order(ByteOrder.nativeOrder());
             rgbBytes = new byte[INPUT_SIZE * INPUT_SIZE * 3];
 
-            // Map exact output tensor indices by shape/name
+            StringBuilder sb = new StringBuilder();
+            sb.append("In:").append(inputDataType).append(" | ");
+
+            // Dynamically identify boxes [1,25,4] and num [1], and pair the two [1,25] tensors
+            List<Integer> twoDimIndices = new ArrayList<>();
             for (int i = 0; i < interpreter.getOutputTensorCount(); i++) {
-                int[] shape = interpreter.getOutputTensor(i).shape();
-                String name = interpreter.getOutputTensor(i).name().toLowerCase();
+                Tensor t = interpreter.getOutputTensor(i);
+                int[] shape = t.shape();
+                sb.append(i).append(":").append(t.name()).append(java.util.Arrays.toString(shape)).append(" ");
+
                 if (shape.length == 3 && shape[2] == 4) {
                     boxesIdx = i;
                 } else if (shape.length == 1) {
                     numIdx = i;
                 } else if (shape.length == 2 && shape[1] == MAX_DETECTIONS) {
-                    if (name.contains("class") || name.contains(":1")) {
-                        classesIdx = i;
-                    } else if (name.contains("score") || name.contains(":2")) {
-                        scoresIdx = i;
-                    }
+                    twoDimIndices.add(i);
                 }
             }
+
+            // In TFLite SSD exports with 4 outputs:
+            // Standard TF2 Object Detection API order: 0=boxes, 1=classes, 2=scores, 3=num
+            // Limelight / custom export order: 0=scores, 1=boxes, 2=num, 3=classes
+            if (twoDimIndices.size() == 2) {
+                int first = twoDimIndices.get(0);
+                int second = twoDimIndices.get(1);
+                String firstName = interpreter.getOutputTensor(first).name().toLowerCase();
+                String secondName = interpreter.getOutputTensor(second).name().toLowerCase();
+
+                if (firstName.contains("score")) {
+                    scoresIdx = first;
+                    classesIdx = second;
+                } else if (secondName.contains("score")) {
+                    scoresIdx = second;
+                    classesIdx = first;
+                } else if (boxesIdx == 1 && numIdx == 2) {
+                    // Matches Hive Vision Limelight3A export: [scores, boxes, num, classes]
+                    scoresIdx = 0;
+                    classesIdx = 3;
+                } else {
+                    // Standard TF2 SSD order: [boxes, classes, scores, num]
+                    classesIdx = first;
+                    scoresIdx = second;
+                }
+            }
+
+            sb.append(String.format("[B=%d,C=%d,S=%d,N=%d]", boxesIdx, classesIdx, scoresIdx, numIdx));
+            tensorDebugInfo = sb.toString();
+
         } catch (IOException e) {
             throw new RuntimeException("Failed to load Hive Vision model: " + MODEL_FILE, e);
         }
@@ -121,13 +162,19 @@ public class HiveVisionProcessor implements VisionProcessor {
         int frameW = frame.cols();
         int frameH = frame.rows();
 
-        // Resize to 300x300 and convert RGBA -> RGB (uint8)
         Imgproc.resize(frame, resizedMat, new Size(INPUT_SIZE, INPUT_SIZE));
         Imgproc.cvtColor(resizedMat, rgbMat, Imgproc.COLOR_RGBA2RGB);
         rgbMat.get(0, 0, rgbBytes);
 
         inputBuffer.rewind();
-        inputBuffer.put(rgbBytes);
+        if (inputDataType == DataType.INT8) {
+            // Convert uint8 [0..255] to signed int8 [-128..127]
+            for (int i = 0; i < rgbBytes.length; i++) {
+                inputBuffer.put((byte) ((rgbBytes[i] & 0xFF) - 128));
+            }
+        } else {
+            inputBuffer.put(rgbBytes);
+        }
 
         float[][][] boxes = new float[1][MAX_DETECTIONS][4];
         float[][] classes = new float[1][MAX_DETECTIONS];
@@ -143,21 +190,23 @@ public class HiveVisionProcessor implements VisionProcessor {
         interpreter.runForMultipleInputsOutputs(new Object[]{inputBuffer}, outputMap);
 
         List<Detection> results = new ArrayList<>();
-        // Only trust slots where i < num[0]
-        int validCount = Math.max(0, Math.min(MAX_DETECTIONS, (int) num[0]));
+        int validCount = Math.max(0, Math.min(MAX_DETECTIONS, Math.round(num[0])));
 
         for (int i = 0; i < validCount; i++) {
             float score = scores[0][i];
             int classId = Math.round(classes[0][i]);
 
-            if (score >= minConfidence && classId >= 0 && classId < LABELS.length) {
-                // Normalized [ymin, xmin, ymax, xmax] -> camera pixels
+            // Extra guard: real confidence scores are strictly between 0.0 and 1.0
+            if (score >= minConfidence && score <= 1.0f && classId >= 0 && classId < LABELS.length) {
                 float top = boxes[0][i][0] * frameH;
                 float left = boxes[0][i][1] * frameW;
                 float bottom = boxes[0][i][2] * frameH;
                 float right = boxes[0][i][3] * frameW;
 
-                results.add(new Detection(classId, LABELS[classId], score, new RectF(left, top, right, bottom)));
+                // Ignore degenerate zero-area boxes
+                if (right > left && bottom > top) {
+                    results.add(new Detection(classId, LABELS[classId], score, new RectF(left, top, right, bottom)));
+                }
             }
         }
 
@@ -169,7 +218,7 @@ public class HiveVisionProcessor implements VisionProcessor {
     public void onDrawFrame(Canvas canvas, int onscreenWidth, int onscreenHeight,
                             float scaleBmpPxToCanvasPx, float scaleCanvasDensity, Object userContext) {
         for (Detection det : latestDetections) {
-            if (det.classId != 0) { // Only draw yellow_pollen (class 0)
+            if (det.classId != 0) {
                 continue;
             }
             RectF scaled = new RectF(
@@ -196,6 +245,10 @@ public class HiveVisionProcessor implements VisionProcessor {
             }
         }
         return pollenOnly;
+    }
+
+    public String getTensorDebugInfo() {
+        return tensorDebugInfo;
     }
 
     public void close() {

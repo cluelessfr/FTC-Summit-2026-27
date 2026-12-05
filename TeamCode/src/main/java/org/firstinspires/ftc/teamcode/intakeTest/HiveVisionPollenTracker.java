@@ -123,6 +123,7 @@ public class HiveVisionPollenTracker extends LinearOpMode {
                 telemetry.addLine("=== HIVE VISION POLLEN TRACKER ===");
                 telemetry.addData("Visible Pollen", detections.size());
                 telemetry.addData("Total Unique Pollen", totalPollenCount);
+                telemetry.addData("Model Info", hiveProcessor.getTensorDebugInfo());
                 telemetry.update();
 
                 sleep(30);
