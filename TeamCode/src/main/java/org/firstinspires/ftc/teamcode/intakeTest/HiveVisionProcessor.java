@@ -47,19 +47,20 @@ public class HiveVisionProcessor implements VisionProcessor {
     private static final String MODEL_FILE = "best_limelight3a_ssd_mobilenetv2_300x300_v2_int8_dets25.tflite";
     private static final int INPUT_SIZE = 300;
     private static final int MAX_DETECTIONS = 25;
-    private static final String[] LABELS = {"yellow_pollen", "red_nectar", "blue_nectar"};
+    // TF2 Object Detection API exports are 1-indexed (0 = background, 1 = yellow_pollen)
+    private static final String[] LABELS = {"background", "yellow_pollen", "red_nectar", "blue_nectar"};
 
     private final float minConfidence;
     private Interpreter interpreter;
     private ByteBuffer inputBuffer;
     private DataType inputDataType = DataType.UINT8;
 
-    // Hive Vision v2 Limelight3A TFLite default output order:
-    // 0: scores [1, 25], 1: boxes [1, 25, 4], 2: num [1], 3: classes [1, 25]
-    private int scoresIdx = 0;
+    // Hive Vision v2 Limelight3A TFLite output order:
+    // 0: classes [1, 25], 1: boxes [1, 25, 4], 2: num [1], 3: scores [1, 25]
+    private int classesIdx = 0;
     private int boxesIdx = 1;
     private int numIdx = 2;
-    private int classesIdx = 3;
+    private int scoresIdx = 3;
 
     private final Mat resizedMat = new Mat();
     private final Mat rgbMat = new Mat();
@@ -67,6 +68,7 @@ public class HiveVisionProcessor implements VisionProcessor {
 
     private volatile List<Detection> latestDetections = new ArrayList<>();
     private volatile String tensorDebugInfo = "Not initialized";
+    private volatile String rawOutputDebug = "Waiting for frame...";
 
     private final Paint boxPaint = new Paint();
     private final Paint textPaint = new Paint();
@@ -119,9 +121,6 @@ public class HiveVisionProcessor implements VisionProcessor {
                 }
             }
 
-            // In TFLite SSD exports with 4 outputs:
-            // Standard TF2 Object Detection API order: 0=boxes, 1=classes, 2=scores, 3=num
-            // Limelight / custom export order: 0=scores, 1=boxes, 2=num, 3=classes
             if (twoDimIndices.size() == 2) {
                 int first = twoDimIndices.get(0);
                 int second = twoDimIndices.get(1);
@@ -139,7 +138,6 @@ public class HiveVisionProcessor implements VisionProcessor {
                     classesIdx = 0;
                     scoresIdx = 3;
                 } else {
-                    // Standard TF2 SSD order: [boxes, classes, scores, num]
                     classesIdx = first;
                     scoresIdx = second;
                 }
@@ -189,6 +187,12 @@ public class HiveVisionProcessor implements VisionProcessor {
 
         interpreter.runForMultipleInputsOutputs(new Object[]{inputBuffer}, outputMap);
 
+        rawOutputDebug = String.format(
+                "num=%.1f | [0] c=%.2f s=%.2f box=[%.2f,%.2f,%.2f,%.2f]",
+                num[0], classes[0][0], scores[0][0],
+                boxes[0][0][0], boxes[0][0][1], boxes[0][0][2], boxes[0][0][3]
+        );
+
         List<Detection> results = new ArrayList<>();
         int validCount = Math.max(0, Math.min(MAX_DETECTIONS, Math.round(num[0])));
 
@@ -196,8 +200,8 @@ public class HiveVisionProcessor implements VisionProcessor {
             float score = scores[0][i];
             int classId = Math.round(classes[0][i]);
 
-            // Extra guard: real confidence scores are strictly between 0.0 and 1.0
-            if (score >= minConfidence && score <= 1.0f && classId >= 0 && classId < LABELS.length) {
+            // Class 0 is background; valid game pieces are 1 (yellow_pollen), 2 (red_nectar), 3 (blue_nectar)
+            if (score >= minConfidence && score <= 1.0f && classId >= 1 && classId < LABELS.length) {
                 float top = boxes[0][i][0] * frameH;
                 float left = boxes[0][i][1] * frameW;
                 float bottom = boxes[0][i][2] * frameH;
@@ -218,7 +222,7 @@ public class HiveVisionProcessor implements VisionProcessor {
     public void onDrawFrame(Canvas canvas, int onscreenWidth, int onscreenHeight,
                             float scaleBmpPxToCanvasPx, float scaleCanvasDensity, Object userContext) {
         for (Detection det : latestDetections) {
-            if (det.classId != 0) {
+            if (det.classId != 1) { // 1 = yellow_pollen
                 continue;
             }
             RectF scaled = new RectF(
@@ -240,7 +244,7 @@ public class HiveVisionProcessor implements VisionProcessor {
     public List<Detection> getPollenDetections() {
         List<Detection> pollenOnly = new ArrayList<>();
         for (Detection det : latestDetections) {
-            if (det.classId == 0) {
+            if (det.classId == 1) { // 1 = yellow_pollen
                 pollenOnly.add(det);
             }
         }
@@ -249,6 +253,10 @@ public class HiveVisionProcessor implements VisionProcessor {
 
     public String getTensorDebugInfo() {
         return tensorDebugInfo;
+    }
+
+    public String getRawOutputDebug() {
+        return rawOutputDebug;
     }
 
     public void close() {

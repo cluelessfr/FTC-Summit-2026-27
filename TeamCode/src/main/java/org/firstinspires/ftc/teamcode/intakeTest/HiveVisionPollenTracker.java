@@ -15,7 +15,8 @@ import java.util.List;
 @TeleOp(name = "Hive Vision Pollen Tracker", group = "Vision")
 public class HiveVisionPollenTracker extends LinearOpMode {
 
-    private static final float MIN_CONFIDENCE = 0.50f;
+
+    private static final float MIN_CONFIDENCE = 0.35f;
     private static final double MAX_MATCH_DISTANCE = 130.0;
     private static final double MIN_SEPARATION_DISTANCE = 35.0;
     private static final long TRACK_TIMEOUT_MS = 2000;
