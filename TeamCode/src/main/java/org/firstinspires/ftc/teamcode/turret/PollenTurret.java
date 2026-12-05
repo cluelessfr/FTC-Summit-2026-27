@@ -31,6 +31,8 @@ public final class PollenTurret {
     private static final double SETTLED_AIM_DEADBAND_DEGREES = 0.30;
     private static final double STEADY_MAP_AIM_DEADBAND_DEGREES = 0.05;
     private static final double STEADY_MAP_AIM_SECONDS = 0.15;
+    private static final double MAP_MOTION_SAMPLE_DEGREES = 0.003;
+    private static final int MAP_MOTION_CONFIRM_SAMPLES = 3;
     private static final double MAP_REVERSAL_ERROR_DEGREES = 3;
     private static final double MAP_REVERSAL_SPEED_DEGREES_PER_SECOND = 80;
     // Keep the proven loaded motion profile until shaft response is measured on the 25-4.
@@ -301,8 +303,12 @@ public final class PollenTurret {
             frameStatus = "No usable HIVE tags";
             return;
         }
-        frameStatus = tracker.observe(best, capture) ? "Accepted"
-                : tracker.wrapping ? "Sweep: keeping last target" : "Exposure already used or from sweep";
+        if (tracker.observe(best, capture)) {
+            tracker.lastFieldAudience = atCapture.pose.y < CENTER;
+            frameStatus = "Accepted";
+        } else {
+            frameStatus = tracker.wrapping ? "Sweep: keeping last target" : "Exposure already used or from sweep";
+        }
     }
 
     static double captureAgeMillis(long staleMs, double captureMs, double targetingMs) {
@@ -475,6 +481,7 @@ public final class PollenTurret {
         private final ArrayDeque<Sample> history = new ArrayDeque<>();
         private final ArrayDeque<ServoSample> servoHistory = new ArrayDeque<>();
         Boolean row;
+        private Boolean lastFieldAudience;
         private OpeningSource openingSource = OpeningSource.FIELD_HALF;
         Observation accepted;
         private double acceptedAt = Double.NEGATIVE_INFINITY;
@@ -494,6 +501,8 @@ public final class PollenTurret {
         private double turnTravel;
         private double steadyMapGoal = Double.NaN;
         private double steadyMapTime;
+        private double previousMapGoalChange;
+        private int mapMotionSamples;
         double command;
         double goal;
         private double speed;
@@ -508,6 +517,7 @@ public final class PollenTurret {
 
         void clearTarget() {
             row = null;
+            lastFieldAudience = null;
             openingSource = OpeningSource.FIELD_HALF;
             accepted = null;
             acceptedAt = Double.NEGATIVE_INFINITY;
@@ -640,6 +650,8 @@ public final class PollenTurret {
         private void clearBearingRoute() {
             continuousGoal = Double.NaN;
             steadyMapGoal = Double.NaN;
+            previousMapGoalChange = 0;
+            mapMotionSamples = 0;
             if (wrapping) wrapSettledAt = lastStep;
             wrapping = false;
         }
@@ -666,10 +678,14 @@ public final class PollenTurret {
 
         void stepPinpointOnly(double now, Pose pose) {
             discardVisionTarget();
-            step(now, pose);
+            step(now, pose, true);
         }
 
         void step(double now, Pose pose) {
+            step(now, pose, false);
+        }
+
+        private void step(double now, Pose pose, boolean mapOnly) {
             double dt = beginStep(now);
             if (pose == null) {
                 clearRotationLead();
@@ -686,13 +702,11 @@ public final class PollenTurret {
             lastValidPoseAt = now;
             double heading = Math.toDegrees(pose.heading);
             double turnRate = confirmedTurnRate(now, heading, pose.headingRateDegrees);
-            if (openingSource == OpeningSource.FIELD_HALF && Math.abs(pose.y - CENTER) > 0.0508) {
-                selectOpening(pose.y < CENTER);
-            }
+            double age = now - acceptedAt;
+            updateFieldHalf(pose, mapOnly);
             Vector pivot = pose.toField(PIVOT);
             Vector hinge = new Vector(DistanceUnit.METER.fromInches(alliance.hiveXInches), CENTER, 0);
             nearHinge = hinge.distance(pivot) < (nearHinge ? 0.60 : 0.45);
-            double age = now - acceptedAt;
             if (row == null || (nearHinge && age > VISION_LOSS_SECONDS)) {
                 hold();
                 return;
@@ -710,6 +724,19 @@ public final class PollenTurret {
                 openingForHold = alliance.mapOpening(row);
             }
             stepTowards(now, dt, pivot, target, openingForHold, heading, turnRate);
+        }
+
+        private void updateFieldHalf(Pose pose, boolean mapOnly) {
+            if (Math.abs(pose.y - CENTER) <= 0.0508) return;
+            boolean audience = pose.y < CENTER;
+            // Keep a camera-selected CELL through in-zone dropout and same-half exits.
+            // On a map-only crossing, reselect after any committed sweep finishes.
+            if (openingSource == OpeningSource.LIMELIGHT && lastFieldAudience != null && lastFieldAudience != audience) {
+                if (!mapOnly || wrapping) return;
+                openingSource = OpeningSource.FIELD_HALF;
+            }
+            lastFieldAudience = audience;
+            if (openingSource == OpeningSource.FIELD_HALF) selectOpening(audience);
         }
 
         private void clearRotationLead() {
@@ -777,12 +804,15 @@ public final class PollenTurret {
             atLimit = Math.abs(continuousGoal) >= TRAVEL_DEGREES - TRAVEL_ROUNDING_TOLERANCE_DEGREES;
             // Select and commit the wrap from the current bearing. The lead only adjusts the servo goal within that route.
             double lead = wrapping || atLimit ? 0 : rotationLead(pivot, headingDegrees, headingRateDegrees);
+            double previousGoal = goal;
             goal = atLimit ? Math.copySign(TRAVEL_DEGREES, continuousGoal)
                     : clamp(continuousGoal + lead, -TRAVEL_DEGREES, TRAVEL_DEGREES);
             double error = goal - command;
             double deadband = Math.abs(goal) == TRAVEL_DEGREES ? 0
                     : wrapping ? 0.15 : SETTLED_AIM_DEADBAND_DEGREES;
-            if (source == Source.PINPOINT_MAP && !wrapping && !atLimit && Math.abs(error) <= deadband) {
+            boolean mapTracking = source == Source.PINPOINT_MAP && !wrapping && !atLimit;
+            boolean movingMapAim = updateMapMotion(mapTracking, goal - previousGoal);
+            if (mapTracking && Math.abs(error) <= deadband) {
                 // A steady bearing can finish the last part of the move without following pose jitter.
                 if (Double.isNaN(steadyMapGoal) || Math.abs(goal - steadyMapGoal) > STEADY_MAP_AIM_DEADBAND_DEGREES) {
                     steadyMapGoal = goal;
@@ -790,7 +820,9 @@ public final class PollenTurret {
                 } else if (steadyMapTime < STEADY_MAP_AIM_SECONDS) {
                     steadyMapTime += dt;
                 }
-                if (steadyMapTime >= STEADY_MAP_AIM_SECONDS) deadband = STEADY_MAP_AIM_DEADBAND_DEGREES;
+                if (movingMapAim || steadyMapTime >= STEADY_MAP_AIM_SECONDS) {
+                    deadband = STEADY_MAP_AIM_DEADBAND_DEGREES;
+                }
             } else {
                 steadyMapGoal = Double.NaN;
             }
@@ -819,6 +851,25 @@ public final class PollenTurret {
                 command = clamp(command + delta, -TRAVEL_DEGREES, TRAVEL_DEGREES);
                 speed = Math.abs(command) == TRAVEL_DEGREES && command * nextSpeed > 0 ? 0 : nextSpeed;
             }
+        }
+
+        private boolean updateMapMotion(boolean mapTracking, double change) {
+            if (!mapTracking) {
+                previousMapGoalChange = 0;
+                mapMotionSamples = 0;
+                return false;
+            }
+            // Average adjacent changes before checking direction, to suppress alternating sample jitter.
+            double averageChange = (previousMapGoalChange + change) * 0.5;
+            previousMapGoalChange = change;
+            if (Math.abs(averageChange) < MAP_MOTION_SAMPLE_DEGREES) {
+                mapMotionSamples = 0;
+            } else {
+                int direction = averageChange > 0 ? 1 : -1;
+                int samples = mapMotionSamples * direction > 0 ? Math.abs(mapMotionSamples) + 1 : 1;
+                mapMotionSamples = direction * Math.min(samples, MAP_MOTION_CONFIRM_SAMPLES);
+            }
+            return Math.abs(mapMotionSamples) == MAP_MOTION_CONFIRM_SAMPLES;
         }
 
         private double rotationLead(Vector pivot, double heading, double rate) {

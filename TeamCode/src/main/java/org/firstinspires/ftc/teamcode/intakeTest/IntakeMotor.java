@@ -27,7 +27,7 @@ public class IntakeMotor {
         transferMotor = hardwareMap.get(DcMotorEx.class, "transferMotor");
         hubVoltage = hardwareMap.voltageSensor.iterator().hasNext()
                 ? hardwareMap.voltageSensor.iterator().next() : null;
-        intakeMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        intakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
         intakeMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         transferMotor.setDirection(DcMotorSimple.Direction.FORWARD);
         transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
