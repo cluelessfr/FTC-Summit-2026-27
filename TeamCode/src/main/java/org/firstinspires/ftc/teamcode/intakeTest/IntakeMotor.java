@@ -16,6 +16,7 @@ public class IntakeMotor {
     private final DcMotorEx intakeMotor;
     private final DcMotorEx transferMotor;
     private final VoltageSensor hubVoltage;
+    private LoadSample loadSample;
     private boolean running = false;
 
     private int direction = 1;
@@ -53,15 +54,33 @@ public class IntakeMotor {
         return isRunningForward() ? transferMotor.getCurrent(CurrentUnit.AMPS) : Double.NaN;
     }
 
+    public double getHubVoltage() {
+        return hubVoltage == null ? Double.NaN : hubVoltage.getVoltage();
+    }
+
     boolean isRunningForward() {
         return running && direction > 0;
     }
 
     public void addTelemetry(Telemetry telemetry) {
+        addTelemetry(telemetry, getHubVoltage());
+    }
+
+    public void addTelemetry(Telemetry telemetry, double supplyVolts) {
+        addTelemetry(telemetry, intakeMotor.getCurrent(CurrentUnit.AMPS),
+                transferMotor.getCurrent(CurrentUnit.AMPS), supplyVolts);
+    }
+
+    public void addTelemetry(Telemetry telemetry, LoadSample sample) {
+        addTelemetry(telemetry, sample.intakeAmps, sample.transferAmps, sample.supplyVolts);
+    }
+
+    private void addTelemetry(Telemetry telemetry, double intakeAmps, double transferAmps,
+                              double supplyVolts) {
         telemetry.addData("Intake & Transfer", running ? "ON" : "OFF");
-        telemetry.addData("Transfer current draw", "%.2f A", transferMotor.getCurrent(CurrentUnit.AMPS));
-        if (hubVoltage != null) telemetry.addData("Hub supply", "%.2f V", hubVoltage.getVoltage());
-        telemetry.addData("Intake current draw", "%.2f A", intakeMotor.getCurrent(CurrentUnit.AMPS));
+        telemetry.addData("Transfer current draw", "%.2f A", transferAmps);
+        if (Double.isFinite(supplyVolts)) telemetry.addData("Hub supply", "%.2f V", supplyVolts);
+        telemetry.addData("Intake current draw", "%.2f A", intakeAmps);
     }
 
     public void start() {
@@ -82,6 +101,35 @@ public class IntakeMotor {
     public void stop() {
         running = false;
         applyPower();
+    }
+
+    /** Shares the same nearby readings between prediction and telemetry. */
+    public LoadSample sampleLoad() {
+        long now = System.nanoTime();
+        boolean forward = isRunningForward();
+        if (loadSample == null || forward != loadSample.forward
+                || now - loadSample.timeNanos >= TransferLoadPredictor.SAMPLE_INTERVAL) {
+            loadSample = new LoadSample(now, forward, intakeMotor.getCurrent(CurrentUnit.AMPS),
+                    transferMotor.getCurrent(CurrentUnit.AMPS), getHubVoltage());
+        }
+        return loadSample;
+    }
+
+    public static final class LoadSample {
+        public final long timeNanos;
+        public final boolean forward;
+        public final double intakeAmps;
+        public final double transferAmps;
+        public final double supplyVolts;
+
+        private LoadSample(long timeNanos, boolean forward, double intakeAmps, double transferAmps,
+                           double supplyVolts) {
+            this.timeNanos = timeNanos;
+            this.forward = forward;
+            this.intakeAmps = intakeAmps;
+            this.transferAmps = transferAmps;
+            this.supplyVolts = supplyVolts;
+        }
     }
 
     private void applyPower() {

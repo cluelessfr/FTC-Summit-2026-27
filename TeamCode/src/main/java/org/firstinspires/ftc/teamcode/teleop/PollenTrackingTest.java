@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelStopper;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 import org.firstinspires.ftc.teamcode.intakeTest.TransferLoad;
+import org.firstinspires.ftc.teamcode.intakeTest.TransferLoadPredictor;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 import org.firstinspires.ftc.teamcode.turret.PollenTurret;
 import org.firstinspires.ftc.teamcode.turret.PollenTurret.Alliance;
@@ -40,6 +41,7 @@ public class PollenTrackingTest extends LinearOpMode {
         try {
             IntakeMotor intakeMotor = new IntakeMotor(hardwareMap);
             IntakeServos intakeServos = new IntakeServos(hardwareMap);
+            TransferLoadPredictor loadPredictor = new TransferLoadPredictor();
 
             while (opModeInInit()) {
                 telemetry.addData("Target HIVE", ALLIANCE);
@@ -55,7 +57,7 @@ public class PollenTrackingTest extends LinearOpMode {
                 drive.addInitializationTelemetry(telemetry);
                 flywheelMotor.addInitializationTelemetry(telemetry);
                 telemetry.addLine("Flywheel: left trigger toggles on/off.");
-                telemetry.addLine("Transfer current selects one-ball, two-ball, or combined three/four-ball RPM.");
+                telemetry.addLine("Estimated ball count selects the shot RPM.");
                 telemetry.addLine("Hold B/Circle to open the stopper. Check flywheel RPM and aim before feeding.");
 
                 telemetry.update();
@@ -84,18 +86,29 @@ public class PollenTrackingTest extends LinearOpMode {
                 Boolean audience = turret.getSelectedAudienceCell();
                 FlywheelMotor.HiveSide side = audience == null ? null
                         : audience ? FlywheelMotor.HiveSide.AUDIENCE : FlywheelMotor.HiveSide.BACK;
-                double transferAmps = intakeMotor.getForwardTransferCurrentAmps();
-                flywheelMotor.updateForTracking(
+                IntakeMotor.LoadSample loadSample = intakeMotor.sampleLoad();
+                double transferAmps = loadSample.forward ? loadSample.transferAmps : Double.NaN;
+                boolean feeding = flywheelStopper.isOpen();
+                boolean voltageUsable = !drive.isApplyingPower() && !flywheelMotor.isRunning()
+                        && gamepad1.left_trigger < 0.5;
+                int ballCount;
+                if (feeding) {
+                    loadPredictor.reset();
+                    ballCount = -1;
+                } else {
+                    ballCount = loadPredictor.update(loadSample.timeNanos, loadSample.intakeAmps, transferAmps,
+                            voltageUsable ? loadSample.supplyVolts : Double.NaN);
+                }
+                flywheelMotor.updateForTrackingWithBallCount(
                         gamepad1,
                         pose,
                         side,
                         distanceInches,
-                        transferAmps,
-                        flywheelStopper.isOpen());
+                        ballCount >= 0 ? ballCount : TransferLoad.estimateBallCount(transferAmps),
+                        feeding);
 
                 flywheelStopper.update(gamepad1);
 
-                int ballCount = TransferLoad.estimateBallCount(transferAmps);
                 telemetry.addData("Estimated balls in transfer",
                         ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));
 
@@ -110,7 +123,7 @@ public class PollenTrackingTest extends LinearOpMode {
                 turret.addTelemetry(telemetry);
                 flywheelStopper.addTelemetry(telemetry);
                 flywheelMotor.addTelemetry(telemetry);
-                intakeMotor.addTelemetry(telemetry);
+                intakeMotor.addTelemetry(telemetry, loadSample);
 
                 if (Double.isFinite(distanceInches)) {
                     telemetry.addData("Flywheel range", "%.1f in", distanceInches);

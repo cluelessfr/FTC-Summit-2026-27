@@ -11,7 +11,6 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 
 public class FieldCentricDrive {
-
     private static final String FRONT_LEFT_NAME = "front_left_motor";
     private static final String FRONT_RIGHT_NAME = "front_right_motor";
     private static final String BACK_LEFT_NAME = "back_left_motor";
@@ -25,6 +24,7 @@ public class FieldCentricDrive {
     private final DcMotorEx frontRight;
     private final DcMotorEx backLeft;
     private final DcMotorEx backRight;
+    private boolean applyingPower;
     private final InitializePinpoint pinpoint;
     private double headingOffsetRadians;
     private boolean resetYawWasPressed;
@@ -195,10 +195,16 @@ public class FieldCentricDrive {
                         Math.max(Math.abs(frontLeftMix), Math.abs(frontRightMix)),
                         Math.max(Math.abs(backLeftMix), Math.abs(backRightMix))));
 
+        applyingPower = frontLeftMix != 0.0 || frontRightMix != 0.0
+                || backLeftMix != 0.0 || backRightMix != 0.0;
         frontLeft.setPower(frontLeftMix / largestMagnitude);
         frontRight.setPower(frontRightMix / largestMagnitude);
         backLeft.setPower(backLeftMix / largestMagnitude);
         backRight.setPower(backRightMix / largestMagnitude);
+    }
+
+    public boolean isApplyingPower() {
+        return applyingPower;
     }
 
     public void resetHeading() {
@@ -231,6 +237,7 @@ public class FieldCentricDrive {
     }
 
     public void stop() {
+        applyingPower = false;
         headingHoldActive = false;
         frontLeft.setPower(0.0);
         frontRight.setPower(0.0);
