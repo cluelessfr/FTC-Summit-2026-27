@@ -31,3 +31,36 @@ The CAD corner and regional aim sweeps and the midfield shot replay also ran. In
 ### Low-speed tracking
 
 During a slow strafe or turn, the 0.30° stationary deadband could hold the command until the bearing drifted far enough for a correction. The Pinpoint map controller now averages two consecutive bearing changes and looks for three consecutive updates in the same direction before using its existing 0.05° fine deadband. The stationary settling rule, wrap logic, and shaft speed and acceleration limits still apply. Twenty-four cases paired 10, 20 and 40 ms loops with slow turns and strafes in both directions, with and without ±0.02° alternating heading jitter. Clean baseline tests reached 0.30° of peak command error and sent up to 2 µs in a single update. The new cases stayed at or under 0.05° and sent at most 1 µs per update. The longest unchanged pulse interval in these slow routes went from about 520 to 440 ms. These are control and PWM results. The 25-4 specifies a 4 µs internal deadband width, and the installed gearing, friction and backlash can still affect physical smoothness. [Low-speed replay](../tests/turret/PollenCreepTrackingChecks.java)
+
+## December 5 tracker audit
+
+| Failure path | Finding and correction |
+| --- | --- |
+| Pinpoint close holds | At 19 in from the hinge and on the centerline, rotating in place could trigger a hold at 264 of 360 headings. Hinge and opening proximity now compare the farthest possible pivot position from the Pinpoint reference. The actual bearing still uses the heading-rotated pivot. |
+| Reversal during a wrap | The committed branch could cross the other end of travel. The controller chased a clipped goal that was 20.39° off in the reversal replay. It now switches to the reachable equivalent angle as soon as the committed branch is out of travel. A small recross still preserves the committed sweep. |
+| Vision dropout and zone crossing | A missed exit could carry the old CELL into the opposite Limelight zone indefinitely. The two rectangles now have separate identities. Exit clears the correction, and a resolved field-half crossing can select its CELL when vision expires. A usable live exposure still has immediate priority. |
+| Dynamic map lag | Filtering the entire field target lagged the current pivot by up to 0.172° in the strafe replay. The tracker now evaluates dynamic aim at the current pivot every loop and fades only the residual from a same-CELL vision handoff. Fixed mode still uses the CAD coordinates. |
+| Pose and exposure timing | The tracker now rejects Pinpoint samples older than 150 ms and replans an interrupted wrap after a long pose gap. A camera frame can wait for bracketing pose history at its original exposure time. A post-wrap frame needs its entire modeled servo-angle window clear of the sweep. |
+
+The new replay covered 1,728 pose-and-heading combinations across both modes and alliances. It tracked in 1,632 cases and held in 96 cases directly under a mapped opening. Peak settled error after whole-pulse conversion was 0.116° with fixed CAD aim and 0.115° with dynamic aim. The replay also checked both sweep directions, hinge recovery, stale pose samples, and same-CELL vision fades. [Audit replay](../tests/turret/PollenAimAuditChecks.java)
+
+In **Pollen Tracking Test**, `Pinpoint aim` displays the compiled mode. Set `USE_DYNAMIC_PINPOINT_AIM` to switch modes. The APK defaults to fixed CAD aim. The startup fallback assumes (72, 72) in facing the Blue wall unless a saved autonomous pose supplies the field start. The start position and heading need to match where the robot is placed. Pinpoint can select a mapped CELL by field half, while live Limelight can identify which CELL is actually raised.
+
+Expected holds include homing, missing or stale localization, and close positions under the HIVE. Record one episode with the flywheel off and the Driver Station showing `POLLEN target`, `Aim hold`, `Aim command`, `Servo command`, and Pinpoint pose. A changing pulse with a stationary launcher calls for a robot check of binding, calibration, load, or servo power. The tracker estimates shaft angle from the command history, so a correct modeled pulse cannot establish physical launcher alignment.
+
+## December 5 motion prediction and dynamic aim speed
+
+While the chassis strafes, the turret's finite response makes a command aimed from the current pose arrive late. The tracker now predicts 50 ms of translation from the most recent 60 ms of Pinpoint history. It requires an actual intermediate pose, matching travel directions, and a window without missing pose samples. A single position jump on a stationary robot initially fooled the interpolated midpoint at 25 Hz. The replay now rejects that jump at 25 and 50 Hz. Combined translation and heading prediction stays within the existing 8° bound. The present bearing still chooses the wrap branch.
+
+| Independent holdout, 192 routes per row | Modeled moving error before | With translation lead |
+| --- | ---: | ---: |
+| Fixed, strafe | 1.667° RMS | 0.671° RMS |
+| Fixed, turn and strafe | 2.296° RMS | 1.596° RMS |
+| Dynamic, strafe | 1.971° RMS | 0.912° RMS |
+| Dynamic, turn and strafe | 2.360° RMS | 1.599° RMS |
+
+A separate rate test injected one bad gyro reading during a 50°/s turn. It shifted the requested bearing by 5.293° in the previous controller. The new check uses the preceding rate only when the measured heading change agrees with it and both disagree strongly with the new rate. The same spike then caused 0.000° of extra command. On the 1,024-route rotation holdout without translation history, moving RMS went from 8.253° to 8.202° and fault-window RMS went from 12.897° to 12.565°. Wrap counts and the 95th-percentile stopped error matched.
+
+With recorded translation history in the same rotation holdout, fixed-mode moving RMS went from 8.253° to 8.201°. The 95th-percentile peak improved overall from 38.995° to 38.785°, while the subset without injected rate faults rose from 39.358° to 39.763°. The degree-scale peaks include routes with fast chassis motion and assumed actuator speed and delay.
+
+The dynamic launcher-clearance search now reuses the fixed yaw samples and hoists speed calculations out of its inner loop. Across 8,192 paired positions, the largest coordinate difference was 1.81 × 10⁻¹⁴ m. The median of seven warmed desktop passes was 53.248 to 43.049 µs per calculation. This measures the dynamic calculation alone. Control Hub loop timing, servo response, and shot placement still need robot measurements. [Motion replay](../tests/turret/PollenMotionLeadChecks.java)

@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.localization;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.RobotLog;
@@ -8,6 +9,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
+@Disabled
 @TeleOp(name = "Pinpoint Turn Calibration", group = "Test")
 public class PinpointTurnCalibration extends LinearOpMode {
     private static final double MAX_CAPTURE_RATE_DEG_PER_SECOND = 3;

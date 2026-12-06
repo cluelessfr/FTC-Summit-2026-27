@@ -1,10 +1,12 @@
 package org.firstinspires.ftc.teamcode.teleop;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.intakeTest.FlowerMech;
 
+@Disabled
 @TeleOp(name = "Flower Mech ONLY", group = "Test")
 public class FlowerMechTest extends LinearOpMode {
     @Override

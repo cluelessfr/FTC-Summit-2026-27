@@ -32,6 +32,21 @@ final class PollenMapAim {
     private static final double SEARCH_STEP_DEGREES = 0.20;
     private static final double YAW_SAMPLE_DEGREES = 0.5;
     private static final double[] SPEED_SCALES = {0.96, 0.98, 1, 1.02, 1.04};
+    private static final int SEARCH_HEADINGS = 2 * SEARCH_STEPS_EITHER_SIDE + 1;
+    private static final double[] TRIM_RADIANS = new double[SEARCH_HEADINGS];
+    private static final double[][] SAMPLE_COS = new double[SEARCH_HEADINGS][3];
+    private static final double[][] SAMPLE_SIN = new double[SEARCH_HEADINGS][3];
+
+    static {
+        for (int i = 0; i < SEARCH_HEADINGS; i++) {
+            TRIM_RADIANS[i] = Math.toRadians((i - SEARCH_STEPS_EITHER_SIDE) * SEARCH_STEP_DEGREES);
+            for (int yaw = 0; yaw < 3; yaw++) {
+                double offset = TRIM_RADIANS[i] + Math.toRadians((yaw - 1) * YAW_SAMPLE_DEGREES);
+                SAMPLE_COS[i][yaw] = Math.cos(offset);
+                SAMPLE_SIN[i][yaw] = Math.sin(offset);
+            }
+        }
+    }
 
     private PollenMapAim() { }
 
@@ -57,14 +72,15 @@ final class PollenMapAim {
         double dx = (regionalAim.x - pivot.x) * xSign;
         double dy = (regionalAim.y - pivot.y) * ySign;
         double bearing = Math.atan2(dy, dx);
+        double bearingCos = Math.cos(bearing);
+        double bearingSin = Math.sin(bearing);
         double weightedTrim = 0;
         double weightSum = 0;
-        for (int i = -SEARCH_STEPS_EITHER_SIDE; i <= SEARCH_STEPS_EITHER_SIDE; i++) {
-            double trim = Math.toRadians(i * SEARCH_STEP_DEGREES);
-            double score = clearanceScore(pivotX, pivotY, height, bearing + trim, speed);
+        for (int i = 0; i < SEARCH_HEADINGS; i++) {
+            double score = clearanceScore(pivotX, pivotY, height, bearingCos, bearingSin, speed, i);
             // Blend neighboring headings to avoid discrete goal jumps as the robot moves.
             double weight = Math.exp(score / SCORE_BLEND);
-            weightedTrim += trim * weight;
+            weightedTrim += TRIM_RADIANS[i] * weight;
             weightSum += weight;
         }
         double trim = correctionWeight * weightedTrim / weightSum;
@@ -74,18 +90,24 @@ final class PollenMapAim {
                 pivot.y + ySign * (dx * sin + dy * cos), regionalAim.z);
     }
 
-    private static double clearanceScore(double x, double y, double height, double bearing, double speed) {
+    private static double clearanceScore(double x, double y, double height, double bearingCos, double bearingSin,
+                                         double speed, int headingIndex) {
         double score = 0;
-        for (int yaw = -1; yaw <= 1; yaw++) {
-            double angle = bearing + Math.toRadians(yaw * YAW_SAMPLE_DEGREES);
-            double forwardX = Math.cos(angle);
-            double forwardY = Math.sin(angle);
+        double horizontalSpeed = speed * HOOD_COS;
+        double verticalSpeed = speed * HOOD_SIN;
+        for (int yaw = 0; yaw < 3; yaw++) {
+            double cos = SAMPLE_COS[headingIndex][yaw];
+            double sin = SAMPLE_SIN[headingIndex][yaw];
+            double forwardX = bearingCos * cos - bearingSin * sin;
+            double forwardY = bearingSin * cos + bearingCos * sin;
             double leftX = -forwardY * LAUNCHER_HALF_WIDTH_METERS;
             double leftY = forwardX * LAUNCHER_HALF_WIDTH_METERS;
+            double forwardSpeedX = forwardX * horizontalSpeed;
+            double forwardSpeedY = forwardY * horizontalSpeed;
             for (double scale : SPEED_SCALES) {
-                double vx = forwardX * speed * scale * HOOD_COS;
-                double vy = forwardY * speed * scale * HOOD_COS;
-                double vz = speed * scale * HOOD_SIN;
+                double vx = forwardSpeedX * scale;
+                double vy = forwardSpeedY * scale;
+                double vz = verticalSpeed * scale;
                 double center = rimClearance(x, y, height, vx, vy, vz) - BALL_RADIUS_METERS;
                 double left = rimClearance(x + leftX, y + leftY, height, vx, vy, vz);
                 double right = rimClearance(x - leftX, y - leftY, height, vx, vy, vz);
