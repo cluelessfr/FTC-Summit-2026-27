@@ -3,12 +3,14 @@ package org.firstinspires.ftc.teamcode.visionTest;
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import java.util.Locale;
 
 /** Reports the 288x288 BACK-bias CPU classifier during INIT and after START. */
+@Disabled
 @TeleOp(name = "Test: HIVE BACK Bias", group = "Test")
 public class HiveBackBiasTest extends LinearOpMode {
     public static final int PIPELINE = 9;

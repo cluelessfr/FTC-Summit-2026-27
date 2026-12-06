@@ -50,7 +50,11 @@ public class IntakeMotor {
     }
 
     public double getForwardTransferCurrentAmps() {
-        return running && direction > 0 ? transferMotor.getCurrent(CurrentUnit.AMPS) : Double.NaN;
+        return isRunningForward() ? transferMotor.getCurrent(CurrentUnit.AMPS) : Double.NaN;
+    }
+
+    boolean isRunningForward() {
+        return running && direction > 0;
     }
 
     public void addTelemetry(Telemetry telemetry) {
@@ -63,6 +67,16 @@ public class IntakeMotor {
     public void start() {
         running = true;
         applyPower();
+    }
+
+    public void runForward() {
+        direction = 1;
+        start();
+    }
+
+    public void runReverse() {
+        direction = -1;
+        start();
     }
 
     public void stop() {

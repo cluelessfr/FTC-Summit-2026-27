@@ -13,6 +13,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.intakeTest.TransferLoad;
 
 public class FlywheelMotor {
 
@@ -59,24 +60,47 @@ public class FlywheelMotor {
     // Columns: 1 ball, 2 balls, 3 balls, 4 balls.
     // Calibration measured against the blue back hive.
     private static final double[][] ZONE_RPM = {
-            {2300, 2550, 2650, 2600}, // A1
-            {2250, 2350, 2450, 2500}, // A2
-            {2200, 2350, 2400, 2450}, // A3
-            {2250, 2350, 2450, 2500}, // A4
-            {2300, 2550, 2650, 2600}, // A5
-            {2500, 2750, 2700, 2800}, // A6
+            {2150, 2500, 2600, 2600}, // A1
+            {2100, 2300, 2400, 2500}, // A2
+            {2150, 2300, 2350, 2450}, // A3
+            {2100, 2300, 2400, 2500}, // A4
+            {2050, 2500, 2600, 2600}, // A5
+            {2350, 2700, 2650, 2800}, // A6
 
             {Double.NaN, Double.NaN,
                     Double.NaN, Double.NaN}, // B1
 
-            {2200, 2300, 2400, 2450}, // B2
-            {2150, 2300, 2350, 2400}, // B3
-            {2200, 2300, 2400, 2450}, // B4
-            {2250, 2500, 2600, 2550}, // B5
-            {2450, 2700, 2650, 2750}  // B6
+            {2050, 2250, 2350, 2450}, // B2
+            {2100, 2250, 2300, 2400}, // B3
+            {2050, 2250, 2350, 2450}, // B4
+            {2100, 2450, 2550, 2550}, // B5
+            {2300, 2650, 2600, 2750}  // B6
     };
 
-    private static final int DEFAULT_CALIBRATION_BALL_COUNT = 4;
+    enum ShotLoad {
+        EMPTY("0 balls (1-ball RPM)", 0),
+        ONE("1 ball", 1),
+        TWO("2 balls", 2),
+        THREE("3 balls", 3),
+        FOUR("4 balls", 4),
+        UNKNOWN("Unavailable (4-ball RPM)", 4);
+
+        final String label;
+        private final int ballCount;
+
+        ShotLoad(String label, int ballCount) {
+            this.label = label;
+            this.ballCount = ballCount;
+        }
+
+        double rpm(ShotZone zone) {
+            return rpmForZone(zone, ballCount);
+        }
+
+        double boostRpm(ShotZone zone) {
+            return postOpenBoostRpm(zone, ballCount);
+        }
+    }
 
     // Motor configuration.
     private static final String YELLOW_JACKET_PROFILE_TAG =
@@ -125,7 +149,7 @@ public class FlywheelMotor {
     private double fieldY = Double.NaN;
 
     private double heldHeatMapRpm = Double.NaN;
-    private int calibrationBallCount = DEFAULT_CALIBRATION_BALL_COUNT;
+    private ShotLoad shotLoad = ShotLoad.FOUR;
 
     public FlywheelMotor(HardwareMap hardwareMap) {
         this(hardwareMap, false);
@@ -268,7 +292,20 @@ public class FlywheelMotor {
     public void updateForTracking(Gamepad gamepad, Pose2D pose, HiveSide side,
                                   double distanceInches, double transferAmps, boolean stopperOpen) {
         updateTrigger(gamepad);
+        updateTrackedRpm(pose, side, distanceInches, transferAmps, gamepad.circle, stopperOpen);
+    }
 
+    /** Call each loop while using heat-map RPM in autonomous. */
+    public void updateForTracking(Pose2D pose, HiveSide side, double distanceInches,
+                                  double transferAmps, boolean feedRequested, boolean stopperOpen) {
+        if (!heatMapEnabled) {
+            throw new IllegalStateException("Tracked RPM requires an alliance.");
+        }
+        updateTrackedRpm(pose, side, distanceInches, transferAmps, feedRequested, stopperOpen);
+    }
+
+    private void updateTrackedRpm(Pose2D pose, HiveSide side, double distanceInches,
+                                  double transferAmps, boolean feedRequested, boolean stopperOpen) {
         fieldX = pose == null ? Double.NaN : officialXFromPinpoint(pose.getY(DistanceUnit.INCH));
         fieldY = pose == null ? Double.NaN : officialYFromPinpoint(pose.getX(DistanceUnit.INCH));
         coordinateMode = pose != null && Double.isFinite(fieldX) && Double.isFinite(fieldY)
@@ -278,25 +315,25 @@ public class FlywheelMotor {
             activeHiveSide = null;
             activeShotZone = null;
             usingDistanceFallback = false;
-            applyRpmRequest(gamepad, Double.NaN, stopperOpen);
+            applyRpmRequest(feedRequested, Double.NaN, stopperOpen);
             return;
         }
         boolean cellChanged = side != activeHiveSide;
         if (cellChanged) clearFeedReadiness();
-        if (!gamepad.circle || !flywheelRunning || cellChanged) {
+        if (!feedRequested || !flywheelRunning || cellChanged) {
             heldHeatMapRpm = Double.NaN;
         }
         if (!Double.isFinite(heldHeatMapRpm)) {
             activeHiveSide = side;
             activeShotZone = zoneForCoordinates(fieldX, fieldY, alliance, side);
-            calibrationBallCount = calibrationBallsForCurrent(transferAmps);
-            double rpm = rpmForZone(activeShotZone, calibrationBallCount);
+            shotLoad = shotLoadForCurrent(transferAmps);
+            double rpm = shotLoad.rpm(activeShotZone);
             usingDistanceFallback = !Double.isFinite(rpm);
             if (usingDistanceFallback) rpm = rpmForDistance(distanceInches);
-            if (gamepad.circle && flywheelRunning) heldHeatMapRpm = rpm;
-            applyRpmRequest(gamepad, rpm, stopperOpen);
+            if (feedRequested && flywheelRunning) heldHeatMapRpm = rpm;
+            applyRpmRequest(feedRequested, rpm, stopperOpen);
         } else {
-            applyRpmRequest(gamepad, heldHeatMapRpm, stopperOpen);
+            applyRpmRequest(feedRequested, heldHeatMapRpm, stopperOpen);
         }
     }
 
@@ -319,14 +356,30 @@ public class FlywheelMotor {
             double rpm,
             boolean stopperOpen
     ) {
+        updateTrigger(gamepad);
+        updateFixedRpm(rpm, gamepad.circle, stopperOpen);
+    }
+
+    /** Call each loop. Request feed to spin up to full shot RPM before opening the stopper. */
+    public void updateForRpm(double rpm, boolean feedRequested, boolean stopperOpen) {
+        if (!velocityControl) {
+            throw new IllegalStateException("RPM control requires encoder mode.");
+        }
+        updateFixedRpm(rpm, feedRequested, stopperOpen);
+    }
+
+    public void updateForDistance(double distanceInches, boolean feedRequested, boolean stopperOpen) {
+        updateForRpm(rpmForDistance(distanceInches), feedRequested, stopperOpen);
+    }
+
+    private void updateFixedRpm(double rpm, boolean feedRequested, boolean stopperOpen) {
         usingDistanceFallback = false;
         heldHeatMapRpm = Double.NaN;
         activeShotZone = null;
         coordinateMode = false;
         activeHiveSide = null;
 
-        updateTrigger(gamepad);
-        applyRpmRequest(gamepad, rpm, stopperOpen);
+        applyRpmRequest(feedRequested, rpm, stopperOpen);
     }
 
     public void updateForZone(
@@ -361,11 +414,11 @@ public class FlywheelMotor {
 
         usingDistanceFallback = false;
         activeShotZone = zone;
-        calibrationBallCount = DEFAULT_CALIBRATION_BALL_COUNT;
+        shotLoad = ShotLoad.FOUR;
 
         applyRpmRequest(
-                gamepad,
-                rpmForZone(zone, calibrationBallCount),
+                gamepad.circle,
+                shotLoad.rpm(zone),
                 stopperOpen
         );
     }
@@ -586,11 +639,11 @@ public class FlywheelMotor {
 
     // RPM and stopper readiness control.
     private void applyRpmRequest(
-            Gamepad gamepad,
+            boolean feedRequested,
             double rpm,
             boolean stopperOpen
     ) {
-        fullShotSpeed = gamepad.circle;
+        fullShotSpeed = feedRequested;
         long now = System.nanoTime();
         double previousBaseShotRpm = baseShotRpm;
         baseShotRpm = Double.isFinite(rpm) && rpm >= 0
@@ -607,7 +660,7 @@ public class FlywheelMotor {
                 && baseShotRpm > 0
                 ? Math.min(
                 MAX_SHOT_RPM,
-                baseShotRpm + postOpenBoostRpm(usingDistanceFallback ? null : activeShotZone, calibrationBallCount)
+                baseShotRpm + shotLoad.boostRpm(usingDistanceFallback ? null : activeShotZone)
         )
                 : baseShotRpm;
 
@@ -669,24 +722,15 @@ public class FlywheelMotor {
         return OPEN_STOPPER_BOOST_RPM;
     }
 
-    // Convert measured motor current to an estimated
-    // number of pollen balls.
-    static int calibrationBallsForCurrent(double amps) {
-        int estimate = estimateBallsFromCurrent(amps);
-        return estimate == 1 || estimate == 2 ? estimate : DEFAULT_CALIBRATION_BALL_COUNT;
-    }
-
-    public static int estimateBallsFromCurrent(double amps) {
-        if (!Double.isFinite(amps) || amps < 0) {
-            return -1;
+    static ShotLoad shotLoadForCurrent(double amps) {
+        switch (TransferLoad.estimateBallCount(amps)) {
+            case 0: return ShotLoad.EMPTY;
+            case 1: return ShotLoad.ONE;
+            case 2: return ShotLoad.TWO;
+            case 3: return ShotLoad.THREE;
+            case 4: return ShotLoad.FOUR;
+            default: return ShotLoad.UNKNOWN;
         }
-
-        if (amps < 2.0) return 0;
-        if (amps < 3.5) return 1;
-        if (amps < 4.0) return 2;
-        if (amps < 5.0) return 3;
-
-        return 4;
     }
 
     public boolean isReadyToFeed() {
@@ -798,8 +842,8 @@ public class FlywheelMotor {
             );
 
             telemetry.addData(
-                    "RPM table ball count",
-                    calibrationBallCount
+                    "RPM load preset",
+                    usingDistanceFallback ? "Distance fallback" : shotLoad.label
             );
         }
 

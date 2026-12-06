@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.intakeTest;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
@@ -20,21 +19,21 @@ public class IntakeServos {
     public IntakeServos(HardwareMap hardwareMap) {
         String servo_1_name = "intakeServo";
         SERVO_1 = hardwareMap.get(Servo.class, servo_1_name);
-        SERVO_1.setPosition(pollenHeight);
+        setPollenHeight();
     }
 
     public void update(Gamepad gamepad) {
         if (gamepad.square && !lastSquare) {
-            SERVO_1.setPosition(fullExtension);
+            extend();
         }
         lastSquare = gamepad.square;
 
         if (gamepad.triangle && !lastTriangle) {
             if (SERVO_1.getPosition() == pollenHeight) {
-                SERVO_1.setPosition(nectarHeight);
+                setNectarHeight();
             }
             else {
-                SERVO_1.setPosition(pollenHeight);
+                setPollenHeight();
             }
         }
         lastTriangle = gamepad.triangle;
@@ -45,7 +44,23 @@ public class IntakeServos {
                 SERVO_1.getPosition());
     }
 
-    public void stop() {
+    public void extend() {
+        SERVO_1.setPosition(fullExtension);
+    }
+
+    public void setNectarHeight() {
+        SERVO_1.setPosition(nectarHeight);
+    }
+
+    public void setPollenHeight() {
+        SERVO_1.setPosition(pollenHeight);
+    }
+
+    public void retract() {
         SERVO_1.setPosition(fullyBack);
+    }
+
+    public void stop() {
+        retract();
     }
 }

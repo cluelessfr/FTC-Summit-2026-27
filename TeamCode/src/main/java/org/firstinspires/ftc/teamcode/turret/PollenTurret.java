@@ -1,5 +1,8 @@
 package org.firstinspires.ftc.teamcode.turret;
 
+import com.pedropathing.follower.Follower;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes.FiducialResult;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -14,6 +17,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
@@ -23,6 +27,7 @@ import java.util.Objects;
 /** Tracks the raised HIVE opening for the selected alliance. */
 public final class PollenTurret {
     private static final TrackingMode TRACKING_MODE = TrackingMode.COMBINED;
+    private static final boolean USE_DYNAMIC_PINPOINT_AIM = false;
     private enum TrackingMode { PINPOINT_ONLY, LIMELIGHT_ONLY, COMBINED }
     private static final int PIPELINE = 0;
     private static final TurretServo.Calibration SERVO_CALIBRATION = TurretServo.POLLEN;
@@ -60,6 +65,7 @@ public final class PollenTurret {
     private static final Vector PIVOT = turretPivotOffset(TURRET_LEFT_OFFSET_MM, TURRET_BACK_OFFSET_MM);
     private static final Vector CAMERA_AIM_PIVOT = new Vector(0, 0, 0);
     private static final double CENTER = DistanceUnit.METER.fromInches(InitializePinpoint.FIELD_CENTER_INCHES);
+    private static final double FIELD_HALF_DEADBAND_METERS = DistanceUnit.METER.fromInches(2);
     private static final double OPENING_HEIGHT = 1.457128;
     // CAD inner-rim centers, projected two inches into the raised CELL.
     static final double BLUE_HIVE_X_INCHES = 84.76;
@@ -70,8 +76,7 @@ public final class PollenTurret {
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
-    private static final double BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES = 0.25;
-    private static final double TOP_LEFT_ZONE_FADE_INCHES = 8;
+    private static final double CORNER_AIM_FADE_INCHES = 8;
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
     private static final double VISION_MIN_AUDIENCE_Y_INCHES = 18;
@@ -97,17 +102,24 @@ public final class PollenTurret {
     private enum OpeningSource { FIELD_HALF, DRIVER, LIMELIGHT }
 
     public enum Alliance {
-        BLUE(BLUE_HIVE_X_INCHES, 38, 38),
-        RED(2 * InitializePinpoint.FIELD_CENTER_INCHES - BLUE_HIVE_X_INCHES, 30, 34);
+        BLUE(BLUE_HIVE_X_INCHES, 38, 38, -0.25, -0.50, 0.0),
+        RED(2 * InitializePinpoint.FIELD_CENTER_INCHES - BLUE_HIVE_X_INCHES, 30, 34, -0.25, 0.125, 0.25);
 
         private final double hiveXInches;
         private final int firstTagId;
         private final int firstAudienceTagId;
+        private final double audienceYTrimInches;
+        private final double oppositeCornerXTrimInches;
+        private final double oppositeCornerYTrimInches;
 
-        Alliance(double hiveXInches, int firstTagId, int firstAudienceTagId) {
+        Alliance(double hiveXInches, int firstTagId, int firstAudienceTagId, double audienceYTrimInches,
+                 double oppositeCornerXTrimInches, double oppositeCornerYTrimInches) {
             this.hiveXInches = hiveXInches;
             this.firstTagId = firstTagId;
             this.firstAudienceTagId = firstAudienceTagId;
+            this.audienceYTrimInches = audienceYTrimInches;
+            this.oppositeCornerXTrimInches = oppositeCornerXTrimInches;
+            this.oppositeCornerYTrimInches = oppositeCornerYTrimInches;
         }
 
         Vector mapOpening(boolean audience) {
@@ -116,17 +128,25 @@ public final class PollenTurret {
         }
 
         Vector mapAim(boolean audience, Vector pivot) {
+            return USE_DYNAMIC_PINPOINT_AIM ? dynamicMapAim(audience, pivot) : mapOpening(audience);
+        }
+
+        Vector dynamicMapAim(boolean audience, Vector pivot) {
             Vector opening = mapOpening(audience);
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            if (this == BLUE && !audience) {
-                // Fade within the top-left zone shown on the Blue aim map (X < 48, Y > 108).
-                double xWeight = clamp((48 - DistanceUnit.METER.toInches(pivot.x)) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
-                double yWeight = clamp((DistanceUnit.METER.toInches(pivot.y) - 108) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
-                double left = BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES * xWeight * yWeight;
-                aim = aim.plus(new Vector(-DistanceUnit.METER.fromInches(left), 0, 0));
+            if (audience) {
+                double approachInches = DistanceUnit.METER.toInches(opening.y - pivot.y);
+                double weight = clamp((approachInches - 8) / 8, 0, 1);
+                return aim.plus(new Vector(0, DistanceUnit.METER.fromInches(weight * audienceYTrimInches), 0));
             }
-            return aim;
+            // Fade into the Opposite corner in the alliance's field frame.
+            double xInches = DistanceUnit.METER.toInches(this == BLUE ? pivot.x : 2 * CENTER - pivot.x);
+            double yInches = DistanceUnit.METER.toInches(pivot.y);
+            double weight = clamp((48 - xInches) / CORNER_AIM_FADE_INCHES, 0, 1)
+                    * clamp((yInches - 108) / CORNER_AIM_FADE_INCHES, 0, 1);
+            return aim.plus(new Vector(DistanceUnit.METER.fromInches(weight * oppositeCornerXTrimInches),
+                    DistanceUnit.METER.fromInches(weight * oppositeCornerYTrimInches), 0));
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {
@@ -146,6 +166,7 @@ public final class PollenTurret {
     private final TurretServo servo;
     private final Limelight3A camera;
     private final InitializePinpoint pinpoint;
+    private final GoBildaPinpointDriver pedroPinpoint;
     private final Alliance alliance;
     private final Tracker tracker;
     private long frameId;
@@ -165,7 +186,13 @@ public final class PollenTurret {
     }
 
     public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint, Alliance alliance) {
+        this(hardwareMap, pinpoint, null, alliance);
+    }
+
+    private PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint,
+                         GoBildaPinpointDriver pedroPinpoint, Alliance alliance) {
         this.pinpoint = pinpoint;
+        this.pedroPinpoint = pedroPinpoint;
         this.alliance = Objects.requireNonNull(alliance, "alliance");
         tracker = new Tracker(alliance);
         servo = new TurretServo(hardwareMap, SERVO_CALIBRATION);
@@ -173,8 +200,15 @@ public final class PollenTurret {
         camera = TRACKING_MODE == TrackingMode.PINPOINT_ONLY ? null : hardwareMap.tryGet(Limelight3A.class, "limelight");
     }
 
+    /** Use the pose already read by the autonomous follower. */
+    public static PollenTurret forAutonomous(HardwareMap hardwareMap, Alliance alliance) {
+        GoBildaPinpointDriver pinpoint = hardwareMap.get(GoBildaPinpointDriver.class,
+                Constants.localizerConfig.name.get());
+        return new PollenTurret(hardwareMap, null, pinpoint, alliance);
+    }
+
     public void start() {
-        frameId = pinpoint.getPoseFrameId();
+        if (pinpoint != null) frameId = pinpoint.getPoseFrameId();
         if (camera != null) {
             camera.pipelineSwitch(PIPELINE);
             camera.start();
@@ -185,6 +219,27 @@ public final class PollenTurret {
     public void update() {
         double now = System.nanoTime() * 1e-9;
         Pose current = readPinpointPose();
+        updateTracking(now, pinpoint.getPoseSampleNanos(), current);
+    }
+
+    /**
+     * Call after follower.update() with the time just before that update.
+     * Returns the same pose for flywheel RPM lookup, or null if Pinpoint is unavailable.
+     */
+    public Pose2D updateFromPedro(Follower follower, long sampleNanos) {
+        Pose2D pose = null;
+        double headingRateDegrees = Double.NaN;
+        if (pedroPinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
+            com.pedropathing.math.Pose followerPose = follower.pose();
+            pose = new Pose2D(Constants.localizerConfig.globalDistanceUnit.get(), followerPose.x(),
+                    followerPose.y(), AngleUnit.RADIANS, followerPose.heading());
+            headingRateDegrees = Math.toDegrees(follower.velocity().omega);
+        }
+        updateTracking(System.nanoTime() * 1e-9, sampleNanos, toTrackingPose(pose, headingRateDegrees));
+        return pose;
+    }
+
+    private void updateTracking(double now, long sampleNanos, Pose current) {
         if (current != null && !current.valid()) current = null;
         boolean visionAllowed = camera != null && isInVisionZone(alliance, current);
         if (!visionAllowed) {
@@ -197,7 +252,7 @@ public final class PollenTurret {
             tracker.changeAimReference();
             cameraRelative = useCameraFrame;
         }
-        tracker.record(pinpoint.getPoseSampleNanos() * 1e-9, current);
+        tracker.record(sampleNanos * 1e-9, current);
         if (now - homeStarted < HOME_SETTLE_SECONDS) {
             tracker.step(now, null);
             frameStatus = "Homing";
@@ -225,13 +280,21 @@ public final class PollenTurret {
     private Pose readPinpointPose() {
         if (frameId != pinpoint.getPoseFrameId()) {
             frameId = pinpoint.getPoseFrameId();
-            visionZoneEnteredAt = Double.POSITIVE_INFINITY;
-            tracker.clearPose();
+            resetPoseHistory();
         }
-        Pose2D pose = pinpoint.getPose();
+        return toTrackingPose(pinpoint.getPose(), pinpoint.getHeadingVelocityDegreesPerSecond());
+    }
+
+    /** Call after changing the follower's pose frame during an autonomous run. */
+    public void resetPoseHistory() {
+        visionZoneEnteredAt = Double.POSITIVE_INFINITY;
+        tracker.clearPose();
+    }
+
+    private static Pose toTrackingPose(Pose2D pose, double headingRateDegrees) {
         return pose == null ? null : new Pose(pose.getX(DistanceUnit.METER),
                 pose.getY(DistanceUnit.METER), pose.getHeading(AngleUnit.RADIANS),
-                pinpoint.getHeadingVelocityDegreesPerSecond());
+                headingRateDegrees);
     }
 
     static boolean isInVisionZone(Alliance alliance, Pose pose) {
@@ -395,8 +458,19 @@ public final class PollenTurret {
         return tracker.row;
     }
 
+    /** Compare the ramped command with the active goal. The servo has no position feedback. */
+    public boolean isAimCommandReady(double toleranceDegrees) {
+        return tracker.source != Source.HOLD && tracker.aim != null && !tracker.wrapping && !tracker.atLimit
+                && Math.abs(tracker.command - tracker.goal) <= toleranceDegrees;
+    }
+
     public void toggleMappedOpening() {
         tracker.toggleMappedOpening();
+    }
+
+    /** Select a CELL once map tracking is active. Returns false while vision owns aim or during a wrap. */
+    public boolean selectMappedOpening(boolean audience) {
+        return tracker.selectMappedOpening(audience);
     }
 
     static double mappedOpeningDistanceInches(Alliance alliance, double robotXInches, double robotYInches,
@@ -433,7 +507,10 @@ public final class PollenTurret {
                         DistanceUnit.METER.toInches(tracker.accepted.point.y - map.y));
             }
         }
-        if (tracker.nearHinge && tracker.source == Source.HOLD) telemetry.addLine("Near HIVE hinge - holding");
+        if (tracker.source == Source.HOLD) {
+            if (tracker.nearOpening) telemetry.addLine("Too close to the HIVE opening");
+            else if (tracker.nearHinge) telemetry.addLine("Near HIVE hinge and field centerline");
+        }
     }
 
     private void logTracking(double now, Pose pose) {
@@ -632,9 +709,14 @@ public final class PollenTurret {
         }
 
         void toggleMappedOpening() {
-            if (source != Source.PINPOINT_MAP || row == null || wrapping) return;
+            if (row != null) selectMappedOpening(!row);
+        }
+
+        boolean selectMappedOpening(boolean audience) {
+            if (source != Source.PINPOINT_MAP || wrapping) return false;
             openingSource = OpeningSource.DRIVER;
-            selectOpening(!row);
+            selectOpening(audience);
+            return true;
         }
 
         private void selectOpening(boolean audience) {
@@ -689,6 +771,8 @@ public final class PollenTurret {
             double dt = beginStep(now);
             if (pose == null) {
                 clearRotationLead();
+                nearHinge = false;
+                nearOpening = false;
                 if (wrapping && now - lastValidPoseAt <= WRAP_POSE_GAP_SECONDS) {
                     holdCommand();
                 } else {
@@ -707,7 +791,9 @@ public final class PollenTurret {
             Vector pivot = pose.toField(PIVOT);
             Vector hinge = new Vector(DistanceUnit.METER.fromInches(alliance.hiveXInches), CENTER, 0);
             nearHinge = hinge.distance(pivot) < (nearHinge ? 0.60 : 0.45);
-            if (row == null || (nearHinge && age > VISION_LOSS_SECONDS)) {
+            // Only veto map aim from hinge proximity when the robot is in the ambiguous center strip.
+            if (nearHinge && Math.abs(pose.y - CENTER) <= FIELD_HALF_DEADBAND_METERS
+                    && age > VISION_LOSS_SECONDS) {
                 hold();
                 return;
             }
@@ -727,7 +813,8 @@ public final class PollenTurret {
         }
 
         private void updateFieldHalf(Pose pose, boolean mapOnly) {
-            if (Math.abs(pose.y - CENTER) <= 0.0508) return;
+            // Seed the first CELL from the pose even inside the deadband. Keep that CELL through jitter.
+            if (row != null && Math.abs(pose.y - CENTER) <= FIELD_HALF_DEADBAND_METERS) return;
             boolean audience = pose.y < CENTER;
             // Keep a camera-selected CELL through in-zone dropout and same-half exits.
             // On a map-only crossing, reselect after any committed sweep finishes.

@@ -40,10 +40,18 @@ public class FlywheelStopper {
     }
 
     public void stop() {
+        close();
+    }
+
+    public void open() {
+        setOpen(true);
+    }
+
+    public void close() {
         setOpen(false);
     }
 
-    private void setOpen(boolean open) {
+    public void setOpen(boolean open) {
         servo.setPosition(open ? OPEN_POSITION : CLOSED_POSITION);
         this.open = open;
     }

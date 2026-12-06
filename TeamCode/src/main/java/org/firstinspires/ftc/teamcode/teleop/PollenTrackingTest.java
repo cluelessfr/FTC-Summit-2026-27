@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelMotor;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelStopper;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeMotor;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
+import org.firstinspires.ftc.teamcode.intakeTest.TransferLoad;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 import org.firstinspires.ftc.teamcode.turret.PollenTurret;
 import org.firstinspires.ftc.teamcode.turret.PollenTurret.Alliance;
@@ -54,7 +55,7 @@ public class PollenTrackingTest extends LinearOpMode {
                 drive.addInitializationTelemetry(telemetry);
                 flywheelMotor.addInitializationTelemetry(telemetry);
                 telemetry.addLine("Flywheel: left trigger toggles on/off.");
-                telemetry.addLine("Transfer current selects one- or two-ball RPM. Otherwise uses four-ball RPM.");
+                telemetry.addLine("Transfer current selects one-ball, two-ball, or combined three/four-ball RPM.");
                 telemetry.addLine("Hold B/Circle to open the stopper. Check flywheel RPM and aim before feeding.");
 
                 telemetry.update();
@@ -83,15 +84,20 @@ public class PollenTrackingTest extends LinearOpMode {
                 Boolean audience = turret.getSelectedAudienceCell();
                 FlywheelMotor.HiveSide side = audience == null ? null
                         : audience ? FlywheelMotor.HiveSide.AUDIENCE : FlywheelMotor.HiveSide.BACK;
+                double transferAmps = intakeMotor.getForwardTransferCurrentAmps();
                 flywheelMotor.updateForTracking(
                         gamepad1,
                         pose,
                         side,
                         distanceInches,
-                        intakeMotor.getForwardTransferCurrentAmps(),
+                        transferAmps,
                         flywheelStopper.isOpen());
 
                 flywheelStopper.update(gamepad1);
+
+                int ballCount = TransferLoad.estimateBallCount(transferAmps);
+                telemetry.addData("Estimated balls in transfer",
+                        ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));
 
                 if (pose != null) {
                     telemetry.addData("Pinpoint pose", "(%.1f, %.1f) in / %.1f deg",
