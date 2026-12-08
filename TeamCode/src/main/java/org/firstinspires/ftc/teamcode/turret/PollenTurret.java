@@ -1,8 +1,5 @@
 package org.firstinspires.ftc.teamcode.turret;
 
-import com.pedropathing.follower.Follower;
-import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
-
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes.FiducialResult;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -17,7 +14,6 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
-import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
@@ -27,7 +23,6 @@ import java.util.Objects;
 /** Tracks the raised HIVE opening for the selected alliance. */
 public final class PollenTurret {
     private static final TrackingMode TRACKING_MODE = TrackingMode.COMBINED;
-    private static final boolean USE_DYNAMIC_PINPOINT_AIM = true;
     private enum TrackingMode { PINPOINT_ONLY, LIMELIGHT_ONLY, COMBINED }
     private static final int PIPELINE = 0;
     private static final TurretServo.Calibration SERVO_CALIBRATION = TurretServo.POLLEN;
@@ -36,28 +31,20 @@ public final class PollenTurret {
     private static final double SETTLED_AIM_DEADBAND_DEGREES = 0.30;
     private static final double STEADY_MAP_AIM_DEADBAND_DEGREES = 0.05;
     private static final double STEADY_MAP_AIM_SECONDS = 0.15;
-    private static final double MAP_MOTION_SAMPLE_DEGREES = 0.003;
-    private static final int MAP_MOTION_CONFIRM_SAMPLES = 3;
     private static final double MAP_REVERSAL_ERROR_DEGREES = 3;
     private static final double MAP_REVERSAL_SPEED_DEGREES_PER_SECOND = 80;
-    // Keep the proven loaded motion profile until shaft response is measured on the 25-4.
+    // Keep the loaded command profile below the 25-3's 4.8 V no-load rating of about 545 degrees/s.
     private static final double SHAFT_SPEED = 360.0;
     private static final double SHAFT_ACCEL = 1800.0;
-    private static final double SERVO_RESPONSE = 0.030; // Exposure estimate, not a datasheet travel time.
+    private static final double SERVO_RESPONSE = 0.030;
     // Estimate the moving shaft from recent commands around the existing 30 ms response.
     private static final double SERVO_EXPOSURE_HALF_WINDOW = 0.012;
-    private static final double MOTION_LEAD_SECONDS = 0.050;
-    private static final double MAX_MOTION_LEAD_DEGREES = 8;
-    private static final double TRANSLATION_SAMPLE_SECONDS = 0.060;
-    private static final double MIN_TRANSLATION_SPEED = 0.15; // m/s, rejects ordinary position jitter
-    private static final double MAX_TRANSLATION_SPEED = 3.0; // m/s, rejects localization jumps
-    private static final double TRANSLATION_LEAD_FRACTION = Math.sin(Math.toRadians(4));
+    private static final double ROTATION_LEAD_SECONDS = 0.050;
+    private static final double MAX_ROTATION_LEAD_DEGREES = 8;
     private static final double ROTATION_RATE_DEADBAND_DEGREES_PER_SECOND = 5;
     private static final double ROTATION_LEAD_START_DEGREES = 3;
     private static final double ROTATION_LEAD_FULL_DEGREES = 5;
     private static final double ROTATION_LEAD_STALE_SECONDS = 0.060;
-    private static final double GYRO_SPIKE_DEGREES_PER_SECOND = 120;
-    private static final double HEADING_RATE_AGREEMENT_DEGREES_PER_SECOND = 45;
     private static final double HOME_SETTLE_SECONDS = 0.65;
     private static final double CAMERA_PITCH_UP = Math.toRadians(77.5);
     private static final double CAMERA_YAW = 0;
@@ -69,10 +56,8 @@ public final class PollenTurret {
     static final double TURRET_LEFT_OFFSET_MM = -31.96; // Negative means right.
     static final double TURRET_BACK_OFFSET_MM = 78.42; // Negative means forward.
     private static final Vector PIVOT = turretPivotOffset(TURRET_LEFT_OFFSET_MM, TURRET_BACK_OFFSET_MM);
-    private static final double PIVOT_SWEEP_RADIUS_METERS = Math.hypot(PIVOT.x, PIVOT.y);
     private static final Vector CAMERA_AIM_PIVOT = new Vector(0, 0, 0);
     private static final double CENTER = DistanceUnit.METER.fromInches(InitializePinpoint.FIELD_CENTER_INCHES);
-    private static final double FIELD_HALF_DEADBAND_METERS = DistanceUnit.METER.fromInches(2);
     private static final double OPENING_HEIGHT = 1.457128;
     // CAD inner-rim centers, projected two inches into the raised CELL.
     static final double BLUE_HIVE_X_INCHES = 84.76;
@@ -83,7 +68,8 @@ public final class PollenTurret {
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
-    private static final double CORNER_AIM_FADE_INCHES = 8;
+    private static final double BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES = 0.25;
+    private static final double TOP_LEFT_ZONE_FADE_INCHES = 8;
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
     private static final double VISION_MIN_AUDIENCE_Y_INCHES = 18;
@@ -104,31 +90,22 @@ public final class PollenTurret {
     private static final double VISION_LOSS_SECONDS = 0.45;
     private static final double REMEMBER_SECONDS = 0.85;
     private static final double WRAP_POSE_GAP_SECONDS = 0.20;
-    private static final double MAX_POSE_AGE_SECONDS = 0.15;
 
     enum Source { HOLD, LIMELIGHT, LIMELIGHT_LAST_TAG, PINPOINT_LAST_TAG, PINPOINT_MAP }
-    enum VisionZone { AUDIENCE, OPPOSITE }
     private enum OpeningSource { FIELD_HALF, DRIVER, LIMELIGHT }
 
     public enum Alliance {
-        BLUE(BLUE_HIVE_X_INCHES, 38, 38, -0.25, -0.50, 0.0),
-        RED(2 * InitializePinpoint.FIELD_CENTER_INCHES - BLUE_HIVE_X_INCHES, 30, 34, -0.25, 0.125, 0.25);
+        BLUE(BLUE_HIVE_X_INCHES, 38, 38),
+        RED(2 * InitializePinpoint.FIELD_CENTER_INCHES - BLUE_HIVE_X_INCHES, 30, 34);
 
         private final double hiveXInches;
         private final int firstTagId;
         private final int firstAudienceTagId;
-        private final double audienceYTrimInches;
-        private final double oppositeCornerXTrimInches;
-        private final double oppositeCornerYTrimInches;
 
-        Alliance(double hiveXInches, int firstTagId, int firstAudienceTagId, double audienceYTrimInches,
-                 double oppositeCornerXTrimInches, double oppositeCornerYTrimInches) {
+        Alliance(double hiveXInches, int firstTagId, int firstAudienceTagId) {
             this.hiveXInches = hiveXInches;
             this.firstTagId = firstTagId;
             this.firstAudienceTagId = firstAudienceTagId;
-            this.audienceYTrimInches = audienceYTrimInches;
-            this.oppositeCornerXTrimInches = oppositeCornerXTrimInches;
-            this.oppositeCornerYTrimInches = oppositeCornerYTrimInches;
         }
 
         Vector mapOpening(boolean audience) {
@@ -137,29 +114,17 @@ public final class PollenTurret {
         }
 
         Vector mapAim(boolean audience, Vector pivot) {
-            return mapAim(audience, pivot, USE_DYNAMIC_PINPOINT_AIM);
-        }
-
-        Vector mapAim(boolean audience, Vector pivot, boolean dynamic) {
-            return dynamic ? dynamicMapAim(audience, pivot) : mapOpening(audience);
-        }
-
-        Vector dynamicMapAim(boolean audience, Vector pivot) {
             Vector opening = mapOpening(audience);
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            if (audience) {
-                double approachInches = DistanceUnit.METER.toInches(opening.y - pivot.y);
-                double weight = clamp((approachInches - 8) / 8, 0, 1);
-                return aim.plus(new Vector(0, DistanceUnit.METER.fromInches(weight * audienceYTrimInches), 0));
+            if (this == BLUE && !audience) {
+                // Fade within the top-left zone shown on the Blue aim map (X < 48, Y > 108).
+                double xWeight = clamp((48 - DistanceUnit.METER.toInches(pivot.x)) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
+                double yWeight = clamp((DistanceUnit.METER.toInches(pivot.y) - 108) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
+                double left = BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES * xWeight * yWeight;
+                aim = aim.plus(new Vector(-DistanceUnit.METER.fromInches(left), 0, 0));
             }
-            // Fade into the Opposite corner in the alliance's field frame.
-            double xInches = DistanceUnit.METER.toInches(this == BLUE ? pivot.x : 2 * CENTER - pivot.x);
-            double yInches = DistanceUnit.METER.toInches(pivot.y);
-            double weight = clamp((48 - xInches) / CORNER_AIM_FADE_INCHES, 0, 1)
-                    * clamp((yInches - 108) / CORNER_AIM_FADE_INCHES, 0, 1);
-            return aim.plus(new Vector(DistanceUnit.METER.fromInches(weight * oppositeCornerXTrimInches),
-                    DistanceUnit.METER.fromInches(weight * oppositeCornerYTrimInches), 0));
+            return aim;
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {
@@ -179,17 +144,14 @@ public final class PollenTurret {
     private final TurretServo servo;
     private final Limelight3A camera;
     private final InitializePinpoint pinpoint;
-    private final GoBildaPinpointDriver pedroPinpoint;
     private final Alliance alliance;
     private final Tracker tracker;
     private long frameId;
     private boolean cameraRelative;
-    private VisionZone currentVisionZone;
     private double visionZoneEnteredAt = Double.POSITIVE_INFINITY;
     private double homeStarted;
     private double lastCameraTime = Double.NEGATIVE_INFINITY;
     private double lastCameraArrival = Double.NEGATIVE_INFINITY;
-    private double pendingCameraCapture = Double.NaN;
     private int rawTags;
     private double captureAge = Double.NaN;
     private String frameStatus = "Waiting";
@@ -201,13 +163,7 @@ public final class PollenTurret {
     }
 
     public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint, Alliance alliance) {
-        this(hardwareMap, pinpoint, null, alliance);
-    }
-
-    private PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint,
-                         GoBildaPinpointDriver pedroPinpoint, Alliance alliance) {
         this.pinpoint = pinpoint;
-        this.pedroPinpoint = pedroPinpoint;
         this.alliance = Objects.requireNonNull(alliance, "alliance");
         tracker = new Tracker(alliance);
         servo = new TurretServo(hardwareMap, SERVO_CALIBRATION);
@@ -215,15 +171,8 @@ public final class PollenTurret {
         camera = TRACKING_MODE == TrackingMode.PINPOINT_ONLY ? null : hardwareMap.tryGet(Limelight3A.class, "limelight");
     }
 
-    /** Use the pose already read by the autonomous follower. */
-    public static PollenTurret forAutonomous(HardwareMap hardwareMap, Alliance alliance) {
-        GoBildaPinpointDriver pinpoint = hardwareMap.get(GoBildaPinpointDriver.class,
-                Constants.localizerConfig.name.get());
-        return new PollenTurret(hardwareMap, null, pinpoint, alliance);
-    }
-
     public void start() {
-        if (pinpoint != null) frameId = pinpoint.getPoseFrameId();
+        frameId = pinpoint.getPoseFrameId();
         if (camera != null) {
             camera.pipelineSwitch(PIPELINE);
             camera.start();
@@ -234,48 +183,24 @@ public final class PollenTurret {
     public void update() {
         double now = System.nanoTime() * 1e-9;
         Pose current = readPinpointPose();
-        updateTracking(now, pinpoint.getPoseSampleNanos(), current);
-    }
-
-    /**
-     * Call after follower.update() with the time just before that update.
-     * Returns the same pose for flywheel RPM lookup, or null if Pinpoint is unavailable.
-     */
-    public Pose2D updateFromPedro(Follower follower, long sampleNanos) {
-        Pose2D pose = null;
-        double headingRateDegrees = Double.NaN;
-        if (pedroPinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
-            com.pedropathing.math.Pose followerPose = follower.pose();
-            pose = new Pose2D(Constants.localizerConfig.globalDistanceUnit.get(), followerPose.x(),
-                    followerPose.y(), AngleUnit.RADIANS, followerPose.heading());
-            headingRateDegrees = Math.toDegrees(follower.velocity().omega);
+        if (current != null && !current.valid()) current = null;
+        boolean visionAllowed = camera != null && isInVisionZone(alliance, current);
+        if (!visionAllowed) {
+            visionZoneEnteredAt = Double.POSITIVE_INFINITY;
+        } else if (!Double.isFinite(visionZoneEnteredAt)) {
+            visionZoneEnteredAt = now;
         }
-        return updateTracking(System.nanoTime() * 1e-9, sampleNanos, toTrackingPose(pose, headingRateDegrees))
-                ? pose : null;
-    }
-
-    private boolean updateTracking(double now, long sampleNanos, Pose current) {
-        double sampleTime = sampleNanos * 1e-9;
-        boolean freshPose = isFreshPoseSample(now, sampleTime);
-        if (!freshPose || (current != null && !current.valid())) current = null;
-        VisionZone zone = camera == null ? null : visionZone(alliance, current);
-        if (zone != currentVisionZone) {
-            if (currentVisionZone != null) tracker.discardVisionTarget();
-            currentVisionZone = zone;
-            visionZoneEnteredAt = zone == null ? Double.POSITIVE_INFINITY : now;
-        }
-        boolean visionAllowed = zone != null;
         boolean useCameraFrame = visionAllowed && TRACKING_MODE == TrackingMode.LIMELIGHT_ONLY;
         if (cameraRelative != useCameraFrame) {
             tracker.changeAimReference();
             cameraRelative = useCameraFrame;
         }
-        tracker.record(freshPose ? sampleTime : now, current);
+        tracker.record(pinpoint.getPoseSampleNanos() * 1e-9, current);
         if (now - homeStarted < HOME_SETTLE_SECONDS) {
             tracker.step(now, null);
             frameStatus = "Homing";
             logTracking(now, current);
-            return current != null;
+            return;
         }
         if (visionAllowed) {
             readCamera(now);
@@ -284,8 +209,7 @@ public final class PollenTurret {
         } else {
             rawTags = 0;
             captureAge = Double.NaN;
-            if (!freshPose) frameStatus = "Pinpoint sample expired";
-            else if (current == null) frameStatus = "Waiting for Pinpoint pose";
+            if (current == null) frameStatus = "Waiting for Pinpoint pose";
             else if (TRACKING_MODE == TrackingMode.PINPOINT_ONLY) frameStatus = "Disabled";
             else if (camera == null) frameStatus = "Limelight missing";
             else frameStatus = "Outside vision zones";
@@ -294,50 +218,28 @@ public final class PollenTurret {
         double commandedAngle = servo.setAngleDegrees(tracker.command);
         tracker.recordServo(System.nanoTime() * 1e-9, commandedAngle);
         logTracking(now, current);
-        return current != null;
-    }
-
-    static boolean isFreshPoseSample(double now, double sampleTime) {
-        double age = now - sampleTime;
-        return age >= 0 && age <= MAX_POSE_AGE_SECONDS;
     }
 
     private Pose readPinpointPose() {
         if (frameId != pinpoint.getPoseFrameId()) {
             frameId = pinpoint.getPoseFrameId();
-            resetPoseHistory();
+            visionZoneEnteredAt = Double.POSITIVE_INFINITY;
+            tracker.clearPose();
         }
-        return toTrackingPose(pinpoint.getPose(), pinpoint.getHeadingVelocityDegreesPerSecond());
-    }
-
-    /** Call after changing the follower's pose frame during an autonomous run. */
-    public void resetPoseHistory() {
-        currentVisionZone = null;
-        visionZoneEnteredAt = Double.POSITIVE_INFINITY;
-        tracker.clearPose();
-    }
-
-    private static Pose toTrackingPose(Pose2D pose, double headingRateDegrees) {
+        Pose2D pose = pinpoint.getPose();
         return pose == null ? null : new Pose(pose.getX(DistanceUnit.METER),
                 pose.getY(DistanceUnit.METER), pose.getHeading(AngleUnit.RADIANS),
-                headingRateDegrees);
+                pinpoint.getHeadingVelocityDegreesPerSecond());
     }
 
     static boolean isInVisionZone(Alliance alliance, Pose pose) {
-        return visionZone(alliance, pose) != null;
-    }
-
-    static VisionZone visionZone(Alliance alliance, Pose pose) {
-        if (pose == null || !pose.valid()) return null;
+        if (pose == null || !pose.valid()) return false;
         double fieldWidth = 2 * InitializePinpoint.FIELD_CENTER_INCHES;
         double minX = alliance == Alliance.BLUE ? VISION_MIN_BLUE_X_INCHES : fieldWidth - VISION_MAX_BLUE_X_INCHES;
         double maxX = alliance == Alliance.BLUE ? VISION_MAX_BLUE_X_INCHES : fieldWidth - VISION_MIN_BLUE_X_INCHES;
-        if (!withinFieldBounds(pose.x, minX, maxX)) return null;
-        if (withinFieldBounds(pose.y, VISION_MIN_AUDIENCE_Y_INCHES, VISION_MAX_AUDIENCE_Y_INCHES)) {
-            return VisionZone.AUDIENCE;
-        }
-        return withinFieldBounds(pose.y, VISION_MIN_OPPOSITE_Y_INCHES, VISION_MAX_OPPOSITE_Y_INCHES)
-                ? VisionZone.OPPOSITE : null;
+        return withinFieldBounds(pose.x, minX, maxX)
+                && (withinFieldBounds(pose.y, VISION_MIN_AUDIENCE_Y_INCHES, VISION_MAX_AUDIENCE_Y_INCHES)
+                || withinFieldBounds(pose.y, VISION_MIN_OPPOSITE_Y_INCHES, VISION_MAX_OPPOSITE_Y_INCHES));
     }
 
     private static boolean withinFieldBounds(double meters, double minInches, double maxInches) {
@@ -358,37 +260,30 @@ public final class PollenTurret {
         double ageReadAt = System.nanoTime() * 1e-9;
         long stale = result.getStaleness();
         captureAge = captureAgeMillis(stale, result.getCaptureLatency(), result.getTargetingLatency());
+        if (timestamp == lastCameraTime) {
+            if (Double.isNaN(captureAge)) frameStatus = "Stale or invalid frame";
+            return;
+        }
         if (!Double.isFinite(timestamp) || (timestamp < lastCameraTime && now - lastCameraArrival < 0.5)) {
             frameStatus = "Out-of-order frame";
             return;
         }
-        if (timestamp != lastCameraTime) {
-            lastCameraTime = timestamp;
-            lastCameraArrival = now;
-            pendingCameraCapture = ageReadAt - captureAge / 1000.0;
-            rawTags = 0;
-        }
+        lastCameraTime = timestamp;
+        lastCameraArrival = now;
+        rawTags = 0;
         if (!result.isValid() || result.getPipelineIndex() != PIPELINE || Double.isNaN(captureAge)) {
-            pendingCameraCapture = Double.NaN;
             frameStatus = "Invalid, stale, or wrong pipeline";
             return;
         }
-        double capture = pendingCameraCapture;
-        if (!Double.isFinite(capture)) return;
-        if (capture < visionZoneEnteredAt) {
-            pendingCameraCapture = Double.NaN;
-            frameStatus = "Exposure before zone entry";
-            return;
-        }
+        double capture = ageReadAt - captureAge / 1000.0;
         Sample atCapture = tracker.sampleAt(capture);
         double servoAngle = tracker.servoAngleForExposure(capture);
-        if (atCapture == null || !Double.isFinite(servoAngle)) {
-            // The next Pinpoint sample may bracket this frame. Keep its original capture time.
+        if (atCapture == null || !Double.isFinite(servoAngle) || capture < visionZoneEnteredAt) {
             frameStatus = "Waiting for tracking history";
             return;
         }
-        pendingCameraCapture = Double.NaN;
-        if (visionZone(alliance, atCapture.pose) != currentVisionZone) {
+        boolean exposureInZone = isInVisionZone(alliance, atCapture.pose);
+        if (!exposureInZone) {
             frameStatus = "Exposure outside vision zones";
             return;
         }
@@ -398,7 +293,7 @@ public final class PollenTurret {
             rawTags = tags.size();
             for (FiducialResult tag : tags) {
                 Observation candidate = readTag(tag, cameraRelative ? null : atCapture.pose,
-                        servoAngle, true);
+                        servoAngle, exposureInZone);
                 if (candidate != null && candidate.closerThan(best)) best = candidate;
             }
         }
@@ -406,12 +301,8 @@ public final class PollenTurret {
             frameStatus = "No usable HIVE tags";
             return;
         }
-        if (tracker.observe(best, capture)) {
-            tracker.lastFieldAudience = atCapture.pose.y < CENTER;
-            frameStatus = "Accepted";
-        } else {
-            frameStatus = tracker.wrapping ? "Sweep: keeping last target" : "Exposure already used or from sweep";
-        }
+        frameStatus = tracker.observe(best, capture) ? "Accepted"
+                : tracker.wrapping ? "Sweep: keeping last target" : "Exposure already used or from sweep";
     }
 
     static double captureAgeMillis(long staleMs, double captureMs, double targetingMs) {
@@ -491,27 +382,15 @@ public final class PollenTurret {
     }
 
     public double getMappedOpeningDistanceInches(double robotXInches, double robotYInches) {
-        return tracker.row == null ? Double.NaN
-                : mappedOpeningDistanceInches(alliance, robotXInches, robotYInches, tracker.row);
+        return mappedOpeningDistanceInches(alliance, robotXInches, robotYInches, Boolean.TRUE.equals(tracker.row));
     }
 
     public Boolean getSelectedAudienceCell() {
         return tracker.row;
     }
 
-    /** Compare the ramped command with the active goal. The servo has no position feedback. */
-    public boolean isAimCommandReady(double toleranceDegrees) {
-        return tracker.source != Source.HOLD && tracker.aim != null && !tracker.wrapping && !tracker.atLimit
-                && Math.abs(tracker.command - tracker.goal) <= toleranceDegrees;
-    }
-
     public void toggleMappedOpening() {
         tracker.toggleMappedOpening();
-    }
-
-    /** Select a CELL once map tracking is active. Returns false while vision owns aim or during a wrap. */
-    public boolean selectMappedOpening(boolean audience) {
-        return tracker.selectMappedOpening(audience);
     }
 
     static double mappedOpeningDistanceInches(Alliance alliance, double robotXInches, double robotYInches,
@@ -522,7 +401,6 @@ public final class PollenTurret {
     public void addTelemetry(Telemetry telemetry) {
         boolean cameraOnly = cameraRelative;
         telemetry.addData("POLLEN target", "%s / %s / %s", alliance, TRACKING_MODE, tracker.source);
-        telemetry.addData("Pinpoint aim", tracker.dynamicPinpointAim ? "Dynamic" : "Fixed CAD");
         telemetry.addData("Aim command", "%.1f / %.1f deg%s", tracker.command, tracker.goal,
                 tracker.source == Source.HOLD ? "" : tracker.wrapping ? " (wrapping)"
                         : tracker.atLimit ? " (travel limit)" : "");
@@ -549,7 +427,7 @@ public final class PollenTurret {
                         DistanceUnit.METER.toInches(tracker.accepted.point.y - map.y));
             }
         }
-        if (tracker.source == Source.HOLD) telemetry.addData("Aim hold", tracker.holdReason());
+        if (tracker.nearHinge && tracker.source == Source.HOLD) telemetry.addLine("Near HIVE hinge - holding");
     }
 
     private void logTracking(double now, Pose pose) {
@@ -562,7 +440,7 @@ public final class PollenTurret {
         double servoPosition = SERVO_CALIBRATION.commandPositionForAngle(tracker.command);
         RobotLog.ii("PollenTracking", "%.3fs mode=%s source=%s cell=%s poseIn=(%.2f,%.2f) headingDeg=%.2f headingRateDegS=%.2f "
                         + "servo=%.4f pulseUs=%d commandDeg=%.2f goalDeg=%.2f bearingDeg=%.2f wrap=%b limit=%b aimIn=(%.2f,%.2f) "
-                        + "frame=%s tags=%d captureMs=%.1f acceptedId=%d acceptedAgeMs=%.1f residualIn=(%.2f,%.2f) hold=%s",
+                        + "frame=%s tags=%d captureMs=%.1f acceptedId=%d acceptedAgeMs=%.1f residualIn=(%.2f,%.2f)",
                 now - homeStarted, TRACKING_MODE, tracker.source, tracker.row == null ? "unknown" : tracker.row ? "audience" : "opposite",
                 pose == null ? Double.NaN : DistanceUnit.METER.toInches(pose.x),
                 pose == null ? Double.NaN : DistanceUnit.METER.toInches(pose.y),
@@ -576,8 +454,7 @@ public final class PollenTurret {
                 frameStatus, rawTags, captureAge, accepted == null ? -1 : accepted.id,
                 accepted == null ? Double.NaN : 1000 * (now - tracker.acceptedAt),
                 map == null ? Double.NaN : DistanceUnit.METER.toInches(accepted.point.x - map.x),
-                map == null ? Double.NaN : DistanceUnit.METER.toInches(accepted.point.y - map.y),
-                tracker.source == Source.HOLD ? tracker.holdReason() : "-");
+                map == null ? Double.NaN : DistanceUnit.METER.toInches(accepted.point.y - map.y));
     }
 
     public void stop() {
@@ -595,12 +472,9 @@ public final class PollenTurret {
 
     static final class Tracker {
         private final Alliance alliance;
-        private final boolean dynamicPinpointAim;
         private final ArrayDeque<Sample> history = new ArrayDeque<>();
         private final ArrayDeque<ServoSample> servoHistory = new ArrayDeque<>();
-        private double lastMissingPoseSample = Double.NEGATIVE_INFINITY;
         Boolean row;
-        private Boolean lastFieldAudience;
         private OpeningSource openingSource = OpeningSource.FIELD_HALF;
         Observation accepted;
         private double acceptedAt = Double.NEGATIVE_INFINITY;
@@ -608,7 +482,6 @@ public final class PollenTurret {
         private double lastStep = Double.NaN;
         private double lastValidPoseAt = Double.NEGATIVE_INFINITY;
         private Vector aim;
-        private Vector mapHandoffOffset;
         private Vector visionOpening;
         private double continuousGoal = Double.NaN;
         private boolean wrapping;
@@ -616,15 +489,11 @@ public final class PollenTurret {
         private double headingDegrees;
         private double fieldBearing;
         private double lastRotationHeading = Double.NaN;
-        private double lastRotationTime = Double.NaN;
-        private double lastRotationRate = Double.NaN;
         private double lastTurnMotionAt = Double.NEGATIVE_INFINITY;
         private double turnDirection;
         private double turnTravel;
         private double steadyMapGoal = Double.NaN;
         private double steadyMapTime;
-        private double previousMapGoalChange;
-        private int mapMotionSamples;
         double command;
         double goal;
         private double speed;
@@ -634,17 +503,11 @@ public final class PollenTurret {
         Source source = Source.HOLD;
 
         Tracker(Alliance alliance) {
-            this(alliance, USE_DYNAMIC_PINPOINT_AIM);
-        }
-
-        Tracker(Alliance alliance, boolean dynamicPinpointAim) {
             this.alliance = alliance;
-            this.dynamicPinpointAim = dynamicPinpointAim;
         }
 
         void clearTarget() {
             row = null;
-            lastFieldAudience = null;
             openingSource = OpeningSource.FIELD_HALF;
             accepted = null;
             acceptedAt = Double.NEGATIVE_INFINITY;
@@ -662,7 +525,6 @@ public final class PollenTurret {
             acceptedAt = Double.NEGATIVE_INFINITY;
             visionOpening = null;
             aim = null;
-            mapHandoffOffset = null;
         }
 
         void changeAimReference() {
@@ -684,13 +546,11 @@ public final class PollenTurret {
         void clearHistory() {
             history.clear();
             servoHistory.clear();
-            lastMissingPoseSample = Double.NEGATIVE_INFINITY;
         }
 
         void record(double now, Pose pose) {
             if (!history.isEmpty() && now <= history.peekLast().time) return;
             history.addLast(new Sample(now, pose));
-            if (pose == null) lastMissingPoseSample = now;
             while (now - history.peekFirst().time > 0.40) history.removeFirst();
         }
 
@@ -751,8 +611,8 @@ public final class PollenTurret {
         boolean observe(Observation observation, double capture) {
             if (capture <= lastObservation) return false;
             lastObservation = capture;
-            // The entire modeled shaft-angle window must be clear of the last sweep.
-            if (wrapping || capture - SERVO_RESPONSE - SERVO_EXPOSURE_HALF_WINDOW <= wrapSettledAt) return false;
+            // A fast sweep makes the turret angle inferred from the servo command unreliable.
+            if (wrapping || capture <= wrapSettledAt) return false;
             accepted = observation;
             visionOpening = observation.point;
             acceptedAt = capture;
@@ -762,14 +622,9 @@ public final class PollenTurret {
         }
 
         void toggleMappedOpening() {
-            if (row != null) selectMappedOpening(!row);
-        }
-
-        boolean selectMappedOpening(boolean audience) {
-            if (source != Source.PINPOINT_MAP || wrapping) return false;
+            if (source != Source.PINPOINT_MAP || row == null || wrapping) return;
             openingSource = OpeningSource.DRIVER;
-            selectOpening(audience);
-            return true;
+            selectOpening(!row);
         }
 
         private void selectOpening(boolean audience) {
@@ -784,10 +639,7 @@ public final class PollenTurret {
 
         private void clearBearingRoute() {
             continuousGoal = Double.NaN;
-            mapHandoffOffset = null;
             steadyMapGoal = Double.NaN;
-            previousMapGoalChange = 0;
-            mapMotionSamples = 0;
             if (wrapping) wrapSettledAt = lastStep;
             wrapping = false;
         }
@@ -804,30 +656,23 @@ public final class PollenTurret {
             if (visionOpening == null || (!fresh && !wrapping)) {
                 visionOpening = null;
                 aim = null;
-                nearOpening = false;
                 hold();
                 return;
             }
             // The last chassis-relative bearing can finish an active wrap. It cannot follow chassis motion.
             source = fresh ? Source.LIMELIGHT : Source.LIMELIGHT_LAST_TAG;
-            stepTowards(now, dt, CAMERA_AIM_PIVOT, visionOpening, Double.NaN, null, 0, false);
+            stepTowards(now, dt, CAMERA_AIM_PIVOT, visionOpening, null, 0, 0);
         }
 
         void stepPinpointOnly(double now, Pose pose) {
             discardVisionTarget();
-            step(now, pose, true);
+            step(now, pose);
         }
 
         void step(double now, Pose pose) {
-            step(now, pose, false);
-        }
-
-        private void step(double now, Pose pose, boolean mapOnly) {
             double dt = beginStep(now);
             if (pose == null) {
                 clearRotationLead();
-                nearHinge = false;
-                nearOpening = false;
                 if (wrapping && now - lastValidPoseAt <= WRAP_POSE_GAP_SECONDS) {
                     holdCommand();
                 } else {
@@ -835,29 +680,25 @@ public final class PollenTurret {
                 }
                 return;
             }
-            if (now - lastValidPoseAt > WRAP_POSE_GAP_SECONDS) {
-                if (wrapping) clearBearingRoute();
-                clearRotationLead();
+            if (source == Source.HOLD && wrapping && now - lastValidPoseAt > WRAP_POSE_GAP_SECONDS) {
+                clearBearingRoute();
             }
             lastValidPoseAt = now;
             double heading = Math.toDegrees(pose.heading);
             double turnRate = confirmedTurnRate(now, heading, pose.headingRateDegrees);
-            double age = now - acceptedAt;
-            updateFieldHalf(pose, mapOnly || age > REMEMBER_SECONDS);
+            if (openingSource == OpeningSource.FIELD_HALF && Math.abs(pose.y - CENTER) > 0.0508) {
+                selectOpening(pose.y < CENTER);
+            }
             Vector pivot = pose.toField(PIVOT);
-            double hingeX = DistanceUnit.METER.fromInches(alliance.hiveXInches);
-            double hingeRange = Math.hypot(hingeX - pose.x, CENTER - pose.y) + PIVOT_SWEEP_RADIUS_METERS;
-            nearHinge = Math.abs(pose.y - CENTER) <= FIELD_HALF_DEADBAND_METERS
-                    && hingeRange < (nearHinge ? 0.60 : 0.45);
-            // Only veto map aim from hinge proximity when the robot is in the ambiguous center strip.
-            if (nearHinge && age > VISION_LOSS_SECONDS) {
-                nearOpening = false;
+            Vector hinge = new Vector(DistanceUnit.METER.fromInches(alliance.hiveXInches), CENTER, 0);
+            nearHinge = hinge.distance(pivot) < (nearHinge ? 0.60 : 0.45);
+            double age = now - acceptedAt;
+            if (row == null || (nearHinge && age > VISION_LOSS_SECONDS)) {
                 hold();
                 return;
             }
             Vector target;
-            double mappedOpeningRange = Double.NaN;
-            boolean carryingVision = source == Source.LIMELIGHT || source == Source.PINPOINT_LAST_TAG;
+            Vector openingForHold = null;
             source = Source.PINPOINT_MAP;
             // Keep the same corrected field point for the sweep while recomputing its bearing.
             if (visionOpening != null && (age <= REMEMBER_SECONDS || wrapping)) {
@@ -865,35 +706,14 @@ public final class PollenTurret {
                 source = age <= VISION_LOSS_SECONDS ? Source.LIMELIGHT : Source.PINPOINT_LAST_TAG;
             } else {
                 visionOpening = null;
-                target = alliance.mapAim(row, pivot, dynamicPinpointAim);
-                // Hold only if the pivot would be close to the opening at every chassis heading.
-                // The farthest point on the pivot's sweep is independent of the current heading.
-                Vector opening = alliance.mapOpening(row);
-                mappedOpeningRange = Math.hypot(opening.x - pose.x, opening.y - pose.y) + PIVOT_SWEEP_RADIUS_METERS;
+                target = alliance.mapAim(row, pivot);
+                openingForHold = alliance.mapOpening(row);
             }
-            stepTowards(now, dt, pivot, target, mappedOpeningRange, pose, turnRate,
-                    carryingVision && source == Source.PINPOINT_MAP);
-        }
-
-        private void updateFieldHalf(Pose pose, boolean useFieldHalfOnCrossing) {
-            // Seed the first CELL from the pose even inside the deadband. Keep that CELL through jitter.
-            if (row != null && Math.abs(pose.y - CENTER) <= FIELD_HALF_DEADBAND_METERS) return;
-            boolean audience = pose.y < CENTER;
-            // Keep a camera-selected CELL through in-zone dropout and same-half exits.
-            // When vision is gone, reselect on a crossing after any committed sweep finishes.
-            if (openingSource == OpeningSource.LIMELIGHT && lastFieldAudience != null && lastFieldAudience != audience) {
-                if (!useFieldHalfOnCrossing || wrapping) return;
-                openingSource = OpeningSource.FIELD_HALF;
-                discardVisionTarget();
-            }
-            lastFieldAudience = audience;
-            if (openingSource == OpeningSource.FIELD_HALF) selectOpening(audience);
+            stepTowards(now, dt, pivot, target, openingForHold, heading, turnRate);
         }
 
         private void clearRotationLead() {
             lastRotationHeading = Double.NaN;
-            lastRotationTime = Double.NaN;
-            lastRotationRate = Double.NaN;
             lastTurnMotionAt = Double.NEGATIVE_INFINITY;
             turnDirection = 0;
             turnTravel = 0;
@@ -901,19 +721,7 @@ public final class PollenTurret {
 
         private double confirmedTurnRate(double now, double heading, double rate) {
             double delta = Double.isNaN(lastRotationHeading) ? 0 : Math.IEEEremainder(heading - lastRotationHeading, 360);
-            double interval = now - lastRotationTime;
-            if (interval >= .008 && interval <= ROTATION_LEAD_STALE_SECONDS) {
-                double headingRate = delta / interval;
-                // Ignore a sudden gyro jump when the measured heading agrees with the preceding rate.
-                if (Math.abs(rate - lastRotationRate) > GYRO_SPIKE_DEGREES_PER_SECOND
-                        && Math.abs(rate - headingRate) > GYRO_SPIKE_DEGREES_PER_SECOND
-                        && Math.abs(lastRotationRate - headingRate) < HEADING_RATE_AGREEMENT_DEGREES_PER_SECOND) {
-                    rate = lastRotationRate;
-                }
-            }
             lastRotationHeading = heading;
-            lastRotationTime = now;
-            lastRotationRate = rate;
             double direction = Double.isFinite(rate) && Math.abs(rate) > ROTATION_RATE_DEADBAND_DEGREES_PER_SECOND
                     ? Math.signum(rate) : 0;
             if (direction != turnDirection) {
@@ -936,55 +744,45 @@ public final class PollenTurret {
             return rate * weight;
         }
 
-        private void stepTowards(double now, double dt, Vector pivot, Vector target, double mappedOpeningRange,
-                                 Pose pose, double headingRateDegrees, boolean leavingVision) {
-            // Fade only the old vision correction. Dynamic map aim already accounts for the current pivot.
-            if (source != Source.PINPOINT_MAP) mapHandoffOffset = null;
-            if (leavingVision && aim != null) {
-                mapHandoffOffset = new Vector(aim.x - target.x, aim.y - target.y, aim.z - target.z);
-            }
-            if (mapHandoffOffset != null) {
-                double remaining = Math.exp(-dt / 0.12);
-                mapHandoffOffset = new Vector(remaining * mapHandoffOffset.x, remaining * mapHandoffOffset.y,
-                        remaining * mapHandoffOffset.z);
-                if (Math.hypot(mapHandoffOffset.x, mapHandoffOffset.y) < 1e-5) mapHandoffOffset = null;
-            }
-            aim = mapHandoffOffset == null ? target : target.plus(mapHandoffOffset);
+        private void stepTowards(double now, double dt, Vector pivot, Vector target, Vector openingForHold,
+                                 double headingDegrees, double headingRateDegrees) {
+            aim = aim == null || source == Source.LIMELIGHT ? target
+                    : aim.mix(target, 1 - Math.exp(-dt / 0.12));
             double openingHoldDistance = nearOpening ? 0.35 : 0.30;
-            double openingRange = source == Source.PINPOINT_MAP ? mappedOpeningRange
-                    : Math.min(pivot.distance(aim), pivot.distance(target));
-            nearOpening = openingRange < openingHoldDistance;
+            nearOpening = openingForHold == null
+                    ? pivot.distance(aim) < openingHoldDistance || pivot.distance(target) < openingHoldDistance
+                    : pivot.distance(openingForHold) < openingHoldDistance;
             if (nearOpening) {
                 hold();
                 return;
             }
             fieldBearing = Math.toDegrees(Math.atan2(aim.y - pivot.y, aim.x - pivot.x));
-            headingDegrees = pose == null ? 0 : Math.toDegrees(pose.heading);
+            this.headingDegrees = headingDegrees;
             double bearing = fieldBearing - headingDegrees;
             if (Double.isNaN(continuousGoal)) {
                 // The travel exceeds 360 degrees, so either equivalent bearing can be reachable.
                 continuousGoal = command + Math.IEEEremainder(bearing - command, 360);
+                if (Math.abs(continuousGoal) > TRAVEL_DEGREES + TRAVEL_ROUNDING_TOLERANCE_DEGREES) {
+                    continuousGoal -= Math.copySign(360, continuousGoal);
+                }
                 wrapping = Math.abs(continuousGoal - command) > 180;
             } else {
                 continuousGoal += Math.IEEEremainder(bearing - continuousGoal, 360);
             }
-            // Keep the committed branch while it is reachable. A large reversal can move it out of travel.
-            if (Math.abs(continuousGoal) > TRAVEL_DEGREES + TRAVEL_ROUNDING_TOLERANCE_DEGREES) {
+            // Switch branches on the first out-of-range update and keep that branch through the sweep.
+            if (!wrapping && Math.abs(continuousGoal) > TRAVEL_DEGREES + TRAVEL_ROUNDING_TOLERANCE_DEGREES) {
                 continuousGoal -= Math.copySign(360, continuousGoal);
                 wrapping = true;
             }
             atLimit = Math.abs(continuousGoal) >= TRAVEL_DEGREES - TRAVEL_ROUNDING_TOLERANCE_DEGREES;
             // Select and commit the wrap from the current bearing. The lead only adjusts the servo goal within that route.
-            double lead = wrapping || atLimit || pose == null ? 0 : motionLead(pose, pivot, headingRateDegrees);
-            double previousGoal = goal;
+            double lead = wrapping || atLimit ? 0 : rotationLead(pivot, headingDegrees, headingRateDegrees);
             goal = atLimit ? Math.copySign(TRAVEL_DEGREES, continuousGoal)
                     : clamp(continuousGoal + lead, -TRAVEL_DEGREES, TRAVEL_DEGREES);
             double error = goal - command;
             double deadband = Math.abs(goal) == TRAVEL_DEGREES ? 0
                     : wrapping ? 0.15 : SETTLED_AIM_DEADBAND_DEGREES;
-            boolean mapTracking = source == Source.PINPOINT_MAP && !wrapping && !atLimit;
-            boolean movingMapAim = updateMapMotion(mapTracking, goal - previousGoal);
-            if (mapTracking && Math.abs(error) <= deadband) {
+            if (source == Source.PINPOINT_MAP && !wrapping && !atLimit && Math.abs(error) <= deadband) {
                 // A steady bearing can finish the last part of the move without following pose jitter.
                 if (Double.isNaN(steadyMapGoal) || Math.abs(goal - steadyMapGoal) > STEADY_MAP_AIM_DEADBAND_DEGREES) {
                     steadyMapGoal = goal;
@@ -992,9 +790,7 @@ public final class PollenTurret {
                 } else if (steadyMapTime < STEADY_MAP_AIM_SECONDS) {
                     steadyMapTime += dt;
                 }
-                if (movingMapAim || steadyMapTime >= STEADY_MAP_AIM_SECONDS) {
-                    deadband = STEADY_MAP_AIM_DEADBAND_DEGREES;
-                }
+                if (steadyMapTime >= STEADY_MAP_AIM_SECONDS) deadband = STEADY_MAP_AIM_DEADBAND_DEGREES;
             } else {
                 steadyMapGoal = Double.NaN;
             }
@@ -1025,90 +821,21 @@ public final class PollenTurret {
             }
         }
 
-        private boolean updateMapMotion(boolean mapTracking, double change) {
-            if (!mapTracking) {
-                previousMapGoalChange = 0;
-                mapMotionSamples = 0;
-                return false;
-            }
-            // Average adjacent changes before checking direction, to suppress alternating sample jitter.
-            double averageChange = (previousMapGoalChange + change) * 0.5;
-            previousMapGoalChange = change;
-            if (Math.abs(averageChange) < MAP_MOTION_SAMPLE_DEGREES) {
-                mapMotionSamples = 0;
-            } else {
-                int direction = averageChange > 0 ? 1 : -1;
-                int samples = mapMotionSamples * direction > 0 ? Math.abs(mapMotionSamples) + 1 : 1;
-                mapMotionSamples = direction * Math.min(samples, MAP_MOTION_CONFIRM_SAMPLES);
-            }
-            return Math.abs(mapMotionSamples) == MAP_MOTION_CONFIRM_SAMPLES;
-        }
-
-        private double motionLead(Pose pose, Vector pivot, double rate) {
-            double shiftX = 0;
-            double shiftY = 0;
-            Sample latest = history.peekLast();
-            if (latest != null && latest.pose == pose
-                    && latest.time - TRANSLATION_SAMPLE_SECONDS > lastMissingPoseSample) {
-                Sample before = sampleAt(latest.time - TRANSLATION_SAMPLE_SECONDS);
-                Sample mid = translationMidpoint(latest.time);
-                if (before != null && before.pose != null && mid != null && mid.pose != null) {
-                    double firstX = mid.pose.x - before.pose.x;
-                    double firstY = mid.pose.y - before.pose.y;
-                    double secondX = pose.x - mid.pose.x;
-                    double secondY = pose.y - mid.pose.y;
-                    double displacement = Math.hypot(firstX + secondX, firstY + secondY);
-                    double speed = displacement / TRANSLATION_SAMPLE_SECONDS;
-                    // Both halves of the window must agree, so one noisy sample cannot lead the turret.
-                    if (firstX * secondX + firstY * secondY > 0
-                            && speed >= MIN_TRANSLATION_SPEED && speed <= MAX_TRANSLATION_SPEED) {
-                        double distance = Math.min(speed * MOTION_LEAD_SECONDS,
-                                pivot.distance(aim) * TRANSLATION_LEAD_FRACTION);
-                        shiftX = (firstX + secondX) * distance / displacement;
-                        shiftY = (firstY + secondY) * distance / displacement;
-                    }
-                }
-            }
-            if (rate == 0 && shiftX == 0 && shiftY == 0) return 0;
-            double headingChange = clamp(rate * MOTION_LEAD_SECONDS,
-                    -MAX_MOTION_LEAD_DEGREES, MAX_MOTION_LEAD_DEGREES);
-            double turn = Math.toRadians(headingChange);
-            double cosMinusOne = Math.cos(turn) - 1;
-            double sin = Math.sin(turn);
-            double offsetX = pivot.x - pose.x;
-            double offsetY = pivot.y - pose.y;
-            shiftX += offsetX * cosMinusOne - offsetY * sin;
-            shiftY += offsetX * sin + offsetY * cosMinusOne;
-            double futureBearing = Math.toDegrees(Math.atan2(aim.y - pivot.y - shiftY, aim.x - pivot.x - shiftX));
+        private double rotationLead(Vector pivot, double heading, double rate) {
+            if (rate == 0) return 0;
+            double headingChange = clamp(rate * ROTATION_LEAD_SECONDS,
+                    -MAX_ROTATION_LEAD_DEGREES, MAX_ROTATION_LEAD_DEGREES);
+            Vector offset = PIVOT.rotate(Math.toRadians(heading), 0, 0);
+            Vector predictedOffset = PIVOT.rotate(Math.toRadians(heading + headingChange), 0, 0);
+            double futureBearing = Math.toDegrees(Math.atan2(aim.y - pivot.y - predictedOffset.y + offset.y,
+                    aim.x - pivot.x - predictedOffset.x + offset.x));
             double lead = Math.IEEEremainder(futureBearing - fieldBearing - headingChange, 360);
-            return clamp(lead, -MAX_MOTION_LEAD_DEGREES, MAX_MOTION_LEAD_DEGREES);
-        }
-
-        private Sample translationMidpoint(double latestTime) {
-            double middleTime = latestTime - TRANSLATION_SAMPLE_SECONDS / 2;
-            double closest = TRANSLATION_SAMPLE_SECONDS / 2;
-            Sample midpoint = null;
-            Iterator<Sample> newestFirst = history.descendingIterator();
-            newestFirst.next(); // The latest sample is the end of the window.
-            while (newestFirst.hasNext()) {
-                Sample sample = newestFirst.next();
-                double error = Math.abs(sample.time - middleTime);
-                if (error >= closest) break;
-                midpoint = sample;
-                closest = error;
-            }
-            return midpoint;
+            return clamp(lead, -MAX_ROTATION_LEAD_DEGREES, MAX_ROTATION_LEAD_DEGREES);
         }
 
         private void hold() {
             clearBearingRoute();
             holdCommand();
-        }
-
-        private String holdReason() {
-            if (nearOpening) return "Too close to HIVE opening";
-            if (nearHinge) return "Near HIVE hinge and field centerline";
-            return "Waiting for a pose or vision target";
         }
 
         private void holdCommand() {
@@ -1207,6 +934,11 @@ public final class PollenTurret {
 
         double distance(Vector other) {
             return Math.hypot(x - other.x, y - other.y);
+        }
+
+        Vector mix(Vector other, double weight) {
+            return new Vector(x + (other.x - x) * weight, y + (other.y - y) * weight,
+                    z + (other.z - z) * weight);
         }
 
         Vector rotate(double yaw, double pitch, double roll) {
