@@ -9,6 +9,7 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
@@ -20,6 +21,7 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
+@Disabled
 @Autonomous(name = "Pedro Five Path Autonomous", group = "Autonomous")
 @Configurable
 public class PedroFivePathAutonomous extends OpMode {

@@ -291,8 +291,14 @@ public class FlywheelMotor {
 
     public void updateForTracking(Gamepad gamepad, Pose2D pose, HiveSide side,
                                   double distanceInches, double transferAmps, boolean stopperOpen) {
+        updateForTrackingWithBallCount(gamepad, pose, side, distanceInches,
+                TransferLoad.estimateBallCount(transferAmps), stopperOpen);
+    }
+
+    public void updateForTrackingWithBallCount(Gamepad gamepad, Pose2D pose, HiveSide side,
+                                               double distanceInches, int ballCount, boolean stopperOpen) {
         updateTrigger(gamepad);
-        updateTrackedRpm(pose, side, distanceInches, transferAmps, gamepad.circle, stopperOpen);
+        updateTrackedRpm(pose, side, distanceInches, shotLoadForBallCount(ballCount), gamepad.circle, stopperOpen);
     }
 
     /** Call each loop while using heat-map RPM in autonomous. */
@@ -301,11 +307,11 @@ public class FlywheelMotor {
         if (!heatMapEnabled) {
             throw new IllegalStateException("Tracked RPM requires an alliance.");
         }
-        updateTrackedRpm(pose, side, distanceInches, transferAmps, feedRequested, stopperOpen);
+        updateTrackedRpm(pose, side, distanceInches, shotLoadForCurrent(transferAmps), feedRequested, stopperOpen);
     }
 
     private void updateTrackedRpm(Pose2D pose, HiveSide side, double distanceInches,
-                                  double transferAmps, boolean feedRequested, boolean stopperOpen) {
+                                  ShotLoad estimatedLoad, boolean feedRequested, boolean stopperOpen) {
         fieldX = pose == null ? Double.NaN : officialXFromPinpoint(pose.getY(DistanceUnit.INCH));
         fieldY = pose == null ? Double.NaN : officialYFromPinpoint(pose.getX(DistanceUnit.INCH));
         coordinateMode = pose != null && Double.isFinite(fieldX) && Double.isFinite(fieldY)
@@ -326,7 +332,7 @@ public class FlywheelMotor {
         if (!Double.isFinite(heldHeatMapRpm)) {
             activeHiveSide = side;
             activeShotZone = zoneForCoordinates(fieldX, fieldY, alliance, side);
-            shotLoad = shotLoadForCurrent(transferAmps);
+            shotLoad = estimatedLoad;
             double rpm = shotLoad.rpm(activeShotZone);
             usingDistanceFallback = !Double.isFinite(rpm);
             if (usingDistanceFallback) rpm = rpmForDistance(distanceInches);
@@ -723,7 +729,11 @@ public class FlywheelMotor {
     }
 
     static ShotLoad shotLoadForCurrent(double amps) {
-        switch (TransferLoad.estimateBallCount(amps)) {
+        return shotLoadForBallCount(TransferLoad.estimateBallCount(amps));
+    }
+
+    private static ShotLoad shotLoadForBallCount(int count) {
+        switch (count) {
             case 0: return ShotLoad.EMPTY;
             case 1: return ShotLoad.ONE;
             case 2: return ShotLoad.TWO;
@@ -731,6 +741,10 @@ public class FlywheelMotor {
             case 4: return ShotLoad.FOUR;
             default: return ShotLoad.UNKNOWN;
         }
+    }
+
+    public boolean isRunning() {
+        return flywheelRunning;
     }
 
     public boolean isReadyToFeed() {
