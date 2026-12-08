@@ -53,8 +53,8 @@ public final class PollenTurret {
     private static final Vector LENS_FROM_PIVOT = new Vector(-0.035, 0,
             PollenMapAim.LAUNCH_HEIGHT_METERS + CAMERA_HEIGHT_ABOVE_EXIT_METERS - TURRET_PIVOT_HEIGHT_METERS);
     // Estimate from the photo-test geometry, translated to the current Pinpoint reference.
-    static final double TURRET_LEFT_OFFSET_MM = -31.96; // Negative means right.
-    static final double TURRET_BACK_OFFSET_MM = 78.42; // Negative means forward.
+    static final double TURRET_LEFT_OFFSET_MM = -56.0;
+    static final double TURRET_BACK_OFFSET_MM = 63.47845;
     private static final Vector PIVOT = turretPivotOffset(TURRET_LEFT_OFFSET_MM, TURRET_BACK_OFFSET_MM);
     private static final Vector CAMERA_AIM_PIVOT = new Vector(0, 0, 0);
     private static final double CENTER = DistanceUnit.METER.fromInches(InitializePinpoint.FIELD_CENTER_INCHES);
