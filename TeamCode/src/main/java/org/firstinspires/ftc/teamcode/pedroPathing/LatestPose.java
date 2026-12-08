@@ -1,8 +1,8 @@
 package org.firstinspires.ftc.teamcode.pedroPathing;
 
 public class LatestPose {
-    private static double x = 0;
-    private static double y = 0;
+    private static double x = 72;
+    private static double y = 72;
     private static double heading = 0;
 
     private static long latestSavedTime = 0;

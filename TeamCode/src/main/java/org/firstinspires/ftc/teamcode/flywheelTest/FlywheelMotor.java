@@ -36,6 +36,15 @@ public class FlywheelMotor {
         telemetry.addData("Flywheel commanded power", "%.0f%%", flywheelMotor.getPower() * 100.0);
     }
 
+    public boolean isReadyToFeed() {
+        return flywheelRunning;
+    }
+
+    public void spinUp() {
+        flywheelRunning = true;
+        flywheelMotor.setPower(1.0);
+    }
+
     public void stop() {
         flywheelRunning = false;
         flywheelMotor.setPower(0.0);

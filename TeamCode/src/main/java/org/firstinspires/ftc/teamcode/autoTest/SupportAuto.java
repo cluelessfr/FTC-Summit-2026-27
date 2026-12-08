@@ -21,7 +21,7 @@ public class SupportAuto extends OpMode {
     @Override
     public void init() {
         Scheduler.reset();
-        follower = Constants.createFollower(hardwareMap);
+        follower = Constants.create(hardwareMap);
         paths = new autonpaths();
         follower.setPose(paths.supportStart);
     }

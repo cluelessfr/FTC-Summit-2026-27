@@ -40,7 +40,7 @@ public class PedroFivePathAutonomous extends OpMode {
         Scheduler.reset();
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        follower = Constants.createFollower(hardwareMap);
+        follower = Constants.create(hardwareMap);
         follower.setPose(START_POSE);
         paths = new Paths();
 

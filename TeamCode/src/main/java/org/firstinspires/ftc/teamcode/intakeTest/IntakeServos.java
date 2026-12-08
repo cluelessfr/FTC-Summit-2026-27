@@ -64,6 +64,10 @@ public class IntakeServos {
                 SERVO_1.getPosition());
     }
 
+    public void retract() {
+        SERVO_1.setPosition(fullyBack);
+    }
+
     public void stop() {
         SERVO_1.setPosition(fullyBack);
     }
