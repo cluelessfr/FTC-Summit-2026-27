@@ -15,7 +15,7 @@ import org.firstinspires.ftc.teamcode.turret.PollenTurret.Alliance;
 @TeleOp(name = "POLLEN TeleOp", group = "Single Combined TeleOp")
 public class PollenTeleOp extends LinearOpMode {
     private static final Alliance ALLIANCE = Alliance.BLUE;
-    private static final int FINE_RPM_STEP = 5;
+    private static final int FINE_RPM_STEP = 25;
     private static final int COARSE_RPM_STEP = 50;
 
     private int selectedRpm = FlywheelMotor.MAX_SHOT_RPM;
@@ -35,10 +35,9 @@ public class PollenTeleOp extends LinearOpMode {
                 updateSelectedRpm();
                 telemetry.addData("Target HIVE", ALLIANCE);
                 drive.addInitializationTelemetry(telemetry);
-                telemetry.addLine("D-pad down switches the CELL during Pinpoint map aim.");
                 telemetry.addLine("A/Cross toggles intake and transfer. Right trigger reverses both.");
                 telemetry.addLine("X/Square extends intake. Y/Triangle switches between POLLEN and NECTAR heights.");
-                telemetry.addLine("Left trigger toggles flywheel. Hold B/Circle to feed once RPM is ready.");
+                telemetry.addLine("Left trigger toggles flywheel. Hold B/Circle to open the stopper.");
                 telemetry.addData("D-pad left/right", "-/+ %d RPM. Hold right bumper for %d RPM steps.",
                         FINE_RPM_STEP, COARSE_RPM_STEP);
                 telemetry.addData("Flywheel selected", "%d RPM", selectedRpm);
@@ -60,7 +59,7 @@ public class PollenTeleOp extends LinearOpMode {
 
                 updateSelectedRpm();
                 flywheel.updateForRpm(gamepad1, selectedRpm, stopper.isOpen());
-                stopper.update(gamepad1, flywheel.isReadyToFeed());
+                stopper.update(gamepad1);
 
                 telemetry.addData("Flywheel selected", "%d RPM", selectedRpm);
                 drive.addTelemetry(telemetry);

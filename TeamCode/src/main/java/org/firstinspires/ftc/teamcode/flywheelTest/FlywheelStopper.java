@@ -14,7 +14,7 @@ public class FlywheelStopper {
     private boolean open;
 
     public FlywheelStopper(HardwareMap hardwareMap) {
-        this(hardwareMap, true);
+        this(hardwareMap, false);
     }
 
     public FlywheelStopper(HardwareMap hardwareMap, boolean initiallyOpen) {
@@ -27,7 +27,7 @@ public class FlywheelStopper {
     }
 
     public void update(Gamepad gamepad, boolean readyToFeed) {
-        setOpen(gamepad.circle && readyToFeed);
+        update(gamepad);
     }
 
     public boolean isOpen() {

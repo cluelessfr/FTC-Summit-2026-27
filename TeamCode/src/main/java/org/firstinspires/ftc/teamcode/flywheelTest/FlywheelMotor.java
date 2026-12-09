@@ -24,6 +24,7 @@ public class FlywheelMotor {
     private static final double STANDBY_RPM_OFFSET = 150;
     private static final double OPEN_STOPPER_BOOST_RPM = 25;
     private static final long STOPPER_BOOST_DELAY_NANOS = 750_000_000L;
+    private static final long HEAT_MAP_TRANSITION_NANOS = 200_000_000L;
     public static final int MAX_SHOT_RPM = 3000;
 
     private static final double FEED_RPM_TOLERANCE = 75;
@@ -60,12 +61,12 @@ public class FlywheelMotor {
     // Columns: 1 ball, 2 balls, 3 balls, 4 balls.
     // Calibration measured against the blue back hive.
     private static final double[][] ZONE_RPM = {
-            {2150, 2500, 2600, 2600}, // A1
-            {2100, 2300, 2400, 2500}, // A2
-            {2150, 2300, 2350, 2450}, // A3
-            {2100, 2300, 2400, 2500}, // A4
-            {2050, 2500, 2600, 2600}, // A5
-            {2350, 2700, 2650, 2800}, // A6
+            {2225, 2425, 2500, 2540}, // A1
+            {2150, 2300, 2325, 2300}, // A2
+            {2100, 2350, 2375, 2325}, // A3
+            {2150, 2300, 2325, 2300}, // A4
+            {2200, 2500, 2600, 2600}, // A5
+            {2325, 2675, 2700, 2800}, // A6
 
             {Double.NaN, Double.NaN,
                     Double.NaN, Double.NaN}, // B1
@@ -73,6 +74,24 @@ public class FlywheelMotor {
             {2050, 2250, 2350, 2450}, // B2
             {2100, 2250, 2300, 2400}, // B3
             {2050, 2250, 2350, 2450}, // B4
+            {2100, 2450, 2550, 2550}, // B5
+            {2300, 2650, 2600, 2750}  // B6
+    };
+
+    // End RPM after the stopper has been open for 0.2 seconds.
+    // A1/4 uses the explicit 2540 -> 2550 sequence in the sheet.
+    // Only entries annotated "increase" receive the existing +25 RPM increment.
+    private static final double[][] ZONE_END_RPM = {
+            {2225, 2425, 2500, 2550}, // A1
+            {2150, 2300, 2325, 2300}, // A2
+            {2100, 2350, 2375, 2325}, // A3
+            {2150, 2300, 2325, 2300}, // A4
+            {2200, 2525, 2625, 2625}, // A5
+            {2325, 2675, 2700, 2800}, // A6
+            {Double.NaN, Double.NaN, Double.NaN, Double.NaN}, // B1: not measured
+            {2050, 2275, 2375, 2475}, // B2
+            {2100, 2250, 2300, 2400}, // B3
+            {2050, 2275, 2375, 2475}, // B4
             {2100, 2450, 2550, 2550}, // B5
             {2300, 2650, 2600, 2750}  // B6
     };
@@ -149,6 +168,8 @@ public class FlywheelMotor {
     private double fieldY = Double.NaN;
 
     private double heldHeatMapRpm = Double.NaN;
+    private double heldHeatMapEndRpm = Double.NaN;
+    private boolean heldInterpolatedMap;
     private ShotLoad shotLoad = ShotLoad.FOUR;
 
     public FlywheelMotor(HardwareMap hardwareMap) {
@@ -316,30 +337,47 @@ public class FlywheelMotor {
         fieldY = pose == null ? Double.NaN : officialYFromPinpoint(pose.getX(DistanceUnit.INCH));
         coordinateMode = pose != null && Double.isFinite(fieldX) && Double.isFinite(fieldY)
                 && Double.isFinite(pose.getHeading(AngleUnit.RADIANS));
-        if (!coordinateMode || side == null) {
+        // Hold the selected shot until the driver releases feed. Neither a load
+        // change nor a position/CELL change should choose a different RPM mid-feed.
+        if (!feedRequested || !flywheelRunning) {
             heldHeatMapRpm = Double.NaN;
-            activeHiveSide = null;
-            activeShotZone = null;
-            usingDistanceFallback = false;
+            heldHeatMapEndRpm = Double.NaN;
+            heldInterpolatedMap = false;
+        }
+        boolean shotHeld = Double.isFinite(heldHeatMapRpm);
+        if (!coordinateMode || side == null) {
+            // Preserve the existing invalid-pose handling, but do not discard
+            // the latched shot if localization briefly drops out during feeding.
+            if (!shotHeld) {
+                activeHiveSide = null;
+                activeShotZone = null;
+                usingDistanceFallback = false;
+            }
             applyRpmRequest(feedRequested, Double.NaN, stopperOpen);
             return;
         }
-        boolean cellChanged = side != activeHiveSide;
-        if (cellChanged) clearFeedReadiness();
-        if (!feedRequested || !flywheelRunning || cellChanged) {
-            heldHeatMapRpm = Double.NaN;
-        }
-        if (!Double.isFinite(heldHeatMapRpm)) {
+        if (!shotHeld) {
+            if (side != activeHiveSide) clearFeedReadiness();
             activeHiveSide = side;
             activeShotZone = zoneForCoordinates(fieldX, fieldY, alliance, side);
             shotLoad = estimatedLoad;
-            double rpm = shotLoad.rpm(activeShotZone);
-            usingDistanceFallback = !Double.isFinite(rpm);
-            if (usingDistanceFallback) rpm = rpmForDistance(distanceInches);
-            if (feedRequested && flywheelRunning) heldHeatMapRpm = rpm;
-            applyRpmRequest(feedRequested, rpm, stopperOpen);
+            double rpm = rpmForCoordinates(fieldX, fieldY, alliance, side, shotLoad.ballCount);
+            double endRpm = endRpmForCoordinates(fieldX, fieldY, alliance, side, shotLoad.ballCount);
+            usingDistanceFallback = !Double.isFinite(rpm) || !Double.isFinite(endRpm);
+            if (usingDistanceFallback) {
+                rpm = rpmForDistance(distanceInches);
+                endRpm = rpm + OPEN_STOPPER_BOOST_RPM;
+            }
+            if (feedRequested && flywheelRunning) {
+                heldHeatMapRpm = rpm;
+                heldHeatMapEndRpm = endRpm;
+                heldInterpolatedMap = !usingDistanceFallback;
+            }
+            applyRpmRequest(feedRequested, rpm, endRpm,
+                    usingDistanceFallback ? STOPPER_BOOST_DELAY_NANOS : HEAT_MAP_TRANSITION_NANOS, stopperOpen);
         } else {
-            applyRpmRequest(feedRequested, heldHeatMapRpm, stopperOpen);
+            applyRpmRequest(feedRequested, heldHeatMapRpm, heldHeatMapEndRpm,
+                    heldInterpolatedMap ? HEAT_MAP_TRANSITION_NANOS : STOPPER_BOOST_DELAY_NANOS, stopperOpen);
         }
     }
 
@@ -422,11 +460,13 @@ public class FlywheelMotor {
         activeShotZone = zone;
         shotLoad = ShotLoad.FOUR;
 
-        applyRpmRequest(
-                gamepad.circle,
-                shotLoad.rpm(zone),
-                stopperOpen
-        );
+        double rpm = coordinateMode
+                ? rpmForCoordinates(fieldX, fieldY, alliance, activeHiveSide, shotLoad.ballCount)
+                : shotLoad.rpm(zone);
+        double endRpm = coordinateMode
+                ? endRpmForCoordinates(fieldX, fieldY, alliance, activeHiveSide, shotLoad.ballCount)
+                : endRpmForZone(zone, shotLoad.ballCount);
+        applyRpmRequest(gamepad.circle, rpm, endRpm, HEAT_MAP_TRANSITION_NANOS, stopperOpen);
     }
 
     public static double rpmForZone(
@@ -530,15 +570,45 @@ public class FlywheelMotor {
             HiveSide side,
             int balls
     ) {
-        return rpmForZone(
-                zoneForCoordinates(
-                        xInches,
-                        yInches,
-                        alliance,
-                        side
-                ),
-                balls
-        );
+        return interpolateMap(ZONE_RPM, xInches, yInches, alliance, side, balls);
+    }
+
+    public static double endRpmForCoordinates(double xInches, double yInches,
+                                              Alliance alliance, HiveSide side, int balls) {
+        return interpolateMap(ZONE_END_RPM, xInches, yInches, alliance, side, balls);
+    }
+
+    public static double endRpmForZone(ShotZone zone, int balls) {
+        if (zone == null || balls < 0 || balls > 4) return Double.NaN;
+        return ZONE_END_RPM[zone.ordinal()][Math.max(1, balls) - 1];
+    }
+
+    private static double interpolateMap(double[][] table, double x, double y,
+                                         Alliance alliance, HiveSide side, int balls) {
+        if (balls < 0 || balls > 4 || zoneForCoordinates(x, y, alliance, side) == null) {
+            return Double.NaN;
+        }
+        // Reflect into the same blue-back frame used by zoneForCoordinates.
+        double blueBackX = side == HiveSide.AUDIENCE ? -x : x;
+        double blueBackY = alliance == Alliance.RED ? -y : y;
+        // A centers: x=-60; B centers: x=-36. Zone 1 y=+60, zone 6 y=-60.
+        double strip = Math.max(0, Math.min(1, (blueBackX + 60) / TILE_INCHES));
+        double number = Math.max(0, Math.min(5, (60 - blueBackY) / TILE_INCHES));
+        int lo = (int) Math.floor(number);
+        int hi = Math.min(5, lo + 1);
+        double fraction = number - lo;
+        int load = Math.max(1, balls) - 1;
+        double a = mixRpm(table[lo][load], table[hi][load], fraction);
+        // B1 is N/A in the sheet. Estimate its interpolation anchor from B2,
+        // the nearest measured B-strip point. Keep the direct B1 preset N/A.
+        double bLo = table[6 + (lo == 0 ? 1 : lo)][load];
+        double bHi = table[6 + (hi == 0 ? 1 : hi)][load];
+        double b = mixRpm(bLo, bHi, fraction);
+        return mixRpm(a, b, strip);
+    }
+
+    private static double mixRpm(double a, double b, double weight) {
+        return a + (b - a) * weight;
     }
 
     public static HiveSide hiveSideForCoordinates(
@@ -649,6 +719,13 @@ public class FlywheelMotor {
             double rpm,
             boolean stopperOpen
     ) {
+        // Preserve the existing manual/distance mode boost and delay.
+        applyRpmRequest(feedRequested, rpm, rpm + OPEN_STOPPER_BOOST_RPM,
+                STOPPER_BOOST_DELAY_NANOS, stopperOpen);
+    }
+
+    private void applyRpmRequest(boolean feedRequested, double rpm, double endRpm,
+                                 long transitionNanos, boolean stopperOpen) {
         fullShotSpeed = feedRequested;
         long now = System.nanoTime();
         double previousBaseShotRpm = baseShotRpm;
@@ -662,12 +739,9 @@ public class FlywheelMotor {
         }
 
         targetRpm = stopperOpenSince != -1
-                && now - stopperOpenSince >= STOPPER_BOOST_DELAY_NANOS
-                && baseShotRpm > 0
-                ? Math.min(
-                MAX_SHOT_RPM,
-                baseShotRpm + shotLoad.boostRpm(usingDistanceFallback ? null : activeShotZone)
-        )
+                && now - stopperOpenSince >= transitionNanos
+                && baseShotRpm > 0 && Double.isFinite(endRpm) && endRpm >= 0
+                ? Math.min(MAX_SHOT_RPM, endRpm)
                 : baseShotRpm;
 
         applyOutput();
@@ -686,7 +760,7 @@ public class FlywheelMotor {
                         && targetRpm > FEED_RPM_RELEASE_TOLERANCE;
 
         // Once ready, use a larger release tolerance.
-        // The 25 RPM stopper boost does not automatically
+        // The small post-opening RPM change does not automatically
         // invalidate the ready-to-feed state.
         double tolerance = readyToFeed
                 ? FEED_RPM_RELEASE_TOLERANCE
@@ -720,12 +794,10 @@ public class FlywheelMotor {
     }
 
     static double postOpenBoostRpm(ShotZone zone, int balls) {
-        // The sheet marks multi-ball rows for a small increase, except A3 at three balls.
-        // B3 is estimated from A3. The unzoned/manual modes keep their existing boost.
         if (zone == null) return OPEN_STOPPER_BOOST_RPM;
-        if (!Double.isFinite(rpmForZone(zone, balls)) || balls < 2
-                || (balls == 3 && (zone == ShotZone.A3 || zone == ShotZone.B3))) return 0;
-        return OPEN_STOPPER_BOOST_RPM;
+        double start = rpmForZone(zone, balls);
+        double end = endRpmForZone(zone, balls);
+        return Double.isFinite(start) && Double.isFinite(end) ? end - start : 0;
     }
 
     static ShotLoad shotLoadForCurrent(double amps) {
@@ -978,6 +1050,8 @@ public class FlywheelMotor {
         lastFeedSampleNanos = -1;
 
         heldHeatMapRpm = Double.NaN;
+        heldHeatMapEndRpm = Double.NaN;
+        heldInterpolatedMap = false;
 
         applyOutput();
     }
