@@ -68,8 +68,6 @@ public final class PollenTurret {
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
-    private static final double BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES = 0.25;
-    private static final double TOP_LEFT_ZONE_FADE_INCHES = 8;
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
     private static final double VISION_MIN_AUDIENCE_Y_INCHES = 18;
@@ -117,13 +115,6 @@ public final class PollenTurret {
             Vector opening = mapOpening(audience);
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            if (this == BLUE && !audience) {
-                // Fade within the top-left zone shown on the Blue aim map (X < 48, Y > 108).
-                double xWeight = clamp((48 - DistanceUnit.METER.toInches(pivot.x)) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
-                double yWeight = clamp((DistanceUnit.METER.toInches(pivot.y) - 108) / TOP_LEFT_ZONE_FADE_INCHES, 0, 1);
-                double left = BLUE_OPPOSITE_TOP_LEFT_TRIM_INCHES * xWeight * yWeight;
-                aim = aim.plus(new Vector(-DistanceUnit.METER.fromInches(left), 0, 0));
-            }
             return aim;
         }
 

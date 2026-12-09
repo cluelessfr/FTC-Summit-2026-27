@@ -7,7 +7,6 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.turret.TurretServo;
 
-@Disabled
 @TeleOp(name = "POLLEN Servo ONLY", group = "Test")
 public class PollenServoTest extends LinearOpMode {
     private static final int COARSE_STEP_US = 17;

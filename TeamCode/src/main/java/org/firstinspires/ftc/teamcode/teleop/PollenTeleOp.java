@@ -56,7 +56,6 @@ public class PollenTeleOp extends LinearOpMode {
                 drive.update(gamepad1);
                 intake.update(gamepad1);
                 intakeServos.update(gamepad1);
-                if (gamepad1.dpadDownWasPressed()) turret.toggleMappedOpening();
                 turret.update();
 
                 updateSelectedRpm();
