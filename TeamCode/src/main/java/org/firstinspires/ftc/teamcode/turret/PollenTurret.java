@@ -115,10 +115,8 @@ public final class PollenTurret {
             Vector opening = mapOpening(audience);
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            if (this == BLUE) {
-                // Apply the same positive X correction throughout the blue alliance map.
-                aim = aim.plus(new Vector(DistanceUnit.METER.fromInches(0.15), 0, 0));
-            }
+            double correction = this == BLUE ? 0.15 : -0.15;
+            aim = aim.plus(new Vector(DistanceUnit.METER.fromInches(correction), 0, 0));
             return aim;
         }
 

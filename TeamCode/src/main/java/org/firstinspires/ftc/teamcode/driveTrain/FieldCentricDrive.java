@@ -254,4 +254,11 @@ public class FieldCentricDrive {
             throw new IllegalArgumentException("JOYSTICK_DEADBAND must be in [0, 1).");
         }
     }
+
+    public void setDriveForwardHeadingRadians(double headingRadians) {
+        headingOffsetRadians = headingRadians;
+        headingHoldActive = false;
+        headingErrorRadians = 0;
+        turnCorrection = 0;
+    }
 }
