@@ -68,7 +68,7 @@ public final class PollenTurret {
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
-    private static final double MAP_QUADRANT_TRIM_INCHES = 0.40;
+    private static final double MAP_QUADRANT_TRIM_INCHES = 0.25;
     private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
