@@ -142,4 +142,16 @@ public class autonpaths {
     public Path blueHivePath5() {
         return Paths.curve(blueHivePoint4, blueHivePoint5Control1, blueHivePoint5).reverseTangent();
     }
+
+    // =========================================================
+    // 5. BLUE PASSIVE SUPPORT ROUTE
+    // =========================================================
+    public final Pose bluePassiveSupportStart = poseFactory.of(133.0029, 70.6444, 180);
+    private final Pose bluePassiveSupportPoint1 = poseFactory.of(133.4181, 39.1656, 180);
+    private final Pose bluePassiveSupportPoint1Control1 = poseFactory.of(81.8831, 61.2904, 0);
+
+    public Path bluePassiveSupportPath1() {
+        return Paths.curve(bluePassiveSupportStart, bluePassiveSupportPoint1Control1, bluePassiveSupportPoint1)
+                .linear(bluePassiveSupportStart, bluePassiveSupportPoint1);
+    }
 }

@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.autoTest;
+package  org.firstinspires.ftc.teamcode.autoTest;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.paths.Path;
@@ -214,6 +214,7 @@ public class FullSendAutoBlueHive extends OpMode {
             case GARDEN_INTAKE:
                 if (actionTimer.milliseconds() >= GARDEN_INTAKE_MS) {
                     stopIntakeMotors();
+                    if (intakeServos != null) intakeServos.retract();
                     advancePath();
                 }
                 break;
@@ -222,6 +223,7 @@ public class FullSendAutoBlueHive extends OpMode {
                 if (actionTimer.milliseconds() >= FLOWER_RUN_MS) {
                     stopIntakeMotors();
                     if (flowerMech != null) flowerMech.stop();
+                    if (intakeServos != null) intakeServos.retract();
                     advancePath();
                 }
                 break;
@@ -241,15 +243,19 @@ public class FullSendAutoBlueHive extends OpMode {
     }
 
     private void beginGardenIntake() {
+        if (intakeServos != null) intakeServos.extendPollen();
+        if (intakeMotor != null) intakeMotor.start();
+        if (transferMotor != null) transferMotor.setPower(1.0);
         actionTimer.reset();
         state = State.GARDEN_INTAKE;
         status = "Garden intake running (4000 ms)";
     }
 
     private void beginFlowerIntake() {
-        stopIntakeMotors();
-        if (intakeServos != null) intakeServos.retract();
         if (flowerMech != null) flowerMech.out();
+        if (intakeServos != null) intakeServos.extendPollen();
+        if (intakeMotor != null) intakeMotor.start();
+        if (transferMotor != null) transferMotor.setPower(1.0);
         actionTimer.reset();
         state = State.FLOWER_INTAKE;
         status = "Flower mechanism running (5000 ms)";

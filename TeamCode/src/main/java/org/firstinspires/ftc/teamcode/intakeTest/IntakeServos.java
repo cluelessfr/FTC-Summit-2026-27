@@ -64,6 +64,18 @@ public class IntakeServos {
                 SERVO_1.getPosition());
     }
 
+    public void extendPollen() {
+        SERVO_1.setPosition(0.27);
+    }
+
+    public void extendNectar() {
+        SERVO_1.setPosition(0.17);
+    }
+
+    public void setPosition(double position) {
+        SERVO_1.setPosition(Math.max(0.0, Math.min(1.0, position)));
+    }
+
     public void retract() {
         SERVO_1.setPosition(fullyBack);
     }

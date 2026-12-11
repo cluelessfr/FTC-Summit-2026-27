@@ -30,6 +30,16 @@ public class IntakeMotor {
         intakeMotor.setPower(intakeRunning ? 1 : 0.0);
     }
 
+    public void start() {
+        intakeRunning = true;
+        intakeMotor.setPower(1.0);
+    }
+
+    public void setPower(double power) {
+        intakeRunning = (power != 0.0);
+        intakeMotor.setPower(power);
+    }
+
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Intake", "%s", intakeRunning ? "ON" : "OFF");
     }
