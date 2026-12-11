@@ -3,6 +3,8 @@ package org.firstinspires.ftc.teamcode.teleop;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.driveTrain.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelMotor;
 import org.firstinspires.ftc.teamcode.flywheelTest.FlywheelStopper;
@@ -19,6 +21,7 @@ public class PollenTeleOp extends LinearOpMode {
     private static final int COARSE_RPM_STEP = 50;
 
     private int selectedRpm = FlywheelMotor.MAX_SHOT_RPM;
+    private boolean calibratingFlywheel;
 
     @Override
     public void runOpMode() {
@@ -38,6 +41,7 @@ public class PollenTeleOp extends LinearOpMode {
                 telemetry.addLine("A/Cross toggles intake and transfer. Right trigger reverses both.");
                 telemetry.addLine("X/Square extends intake. Y/Triangle switches between POLLEN and NECTAR heights.");
                 telemetry.addLine("Left trigger toggles flywheel. Hold B/Circle to open the stopper.");
+                telemetry.addLine("While flywheel is off, click right stick for full-RPM calibration.");
                 telemetry.addData("D-pad left/right", "-/+ %d RPM. Hold right bumper for %d RPM steps.",
                         FINE_RPM_STEP, COARSE_RPM_STEP);
                 telemetry.addData("Flywheel selected", "%d RPM", selectedRpm);
@@ -50,6 +54,7 @@ public class PollenTeleOp extends LinearOpMode {
             if (isStopRequested()) return;
 
             turret.start();
+            long startNanos = System.nanoTime();
             while (opModeIsActive()) {
                 pinpoint.update();
                 drive.update(gamepad1);
@@ -58,13 +63,31 @@ public class PollenTeleOp extends LinearOpMode {
                 turret.update();
 
                 updateSelectedRpm();
-                flywheel.updateForRpm(gamepad1, selectedRpm, stopper.isOpen());
+                if (gamepad1.rightStickButtonWasPressed() && !flywheel.isRunning()) {
+                    calibratingFlywheel = !calibratingFlywheel;
+                }
+                if (calibratingFlywheel) {
+                    flywheel.updateForCalibration(gamepad1, selectedRpm);
+                } else {
+                    flywheel.updateForRpm(gamepad1, selectedRpm, stopper.isOpen());
+                }
                 stopper.update(gamepad1);
 
+                double hubVolts = intake.getHubVoltage();
+                if (calibratingFlywheel) {
+                    flywheel.logTuningSample(startNanos, hubVolts, stopper.isOpen());
+                    telemetry.addLine("Flywheel calibration active. Wait for READY TO FEED.");
+                }
+                Pose2D pose = pinpoint.getPose();
+                if (pose != null && turret.getSelectedAudienceCell() != null) {
+                    telemetry.addData("Flywheel range", "%.1f in",
+                            turret.getMappedOpeningDistanceInches(
+                                    pose.getX(DistanceUnit.INCH), pose.getY(DistanceUnit.INCH)));
+                }
                 telemetry.addData("Flywheel selected", "%d RPM", selectedRpm);
                 drive.addTelemetry(telemetry);
                 turret.addTelemetry(telemetry);
-                intake.addTelemetry(telemetry);
+                intake.addTelemetry(telemetry, hubVolts);
                 intakeServos.addTelemetry(telemetry);
                 stopper.addTelemetry(telemetry);
                 flywheel.addTelemetry(telemetry);

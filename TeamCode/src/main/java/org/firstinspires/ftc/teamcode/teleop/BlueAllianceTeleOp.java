@@ -62,7 +62,7 @@ public class BlueAllianceTeleOp extends LinearOpMode {
                 telemetry.addLine("A/Cross: toggle intake and transfer. Right trigger: reverse.");
                 telemetry.addLine("X/Square: extend intake. Y/Triangle: switch intake height.");
                 telemetry.addLine("Left trigger: toggle flywheel. Hold B/Circle: open stopper.");
-                telemetry.addLine("Automatic RPM and ball-count selection; count locks during feeding.");
+                telemetry.addLine("Heat-map RPM uses position and transfer count. Base RPM locks during feed.");
                 telemetry.addLine("Check flywheel RPM and aim before feeding.");
                 telemetry.update();
                 idle();
@@ -120,14 +120,12 @@ public class BlueAllianceTeleOp extends LinearOpMode {
                             voltageUsable ? loadSample.supplyVolts : Double.NaN);
                 }
 
-                // Manual stopper only. Update before the RPM planner so the
-                // elapsed-feed timer starts on the same loop as the open command.
                 flywheelStopper.update(gamepad1);
                 flywheelMotor.updateForTrackingWithBallCount(gamepad1, pose, side,
-                        distanceInches, ballCount, flywheelStopper.isOpen());
+                        distanceInches, ballCount, loadSample.supplyVolts, flywheelStopper.isOpen());
 
                 telemetry.addData("Estimated balls in transfer",
-                        ballCount < 0 ? "Unavailable (4-ball RPM)" : Integer.toString(ballCount));
+                        ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));
                 telemetry.addData("Load estimate", feedInProgress ? "Locked for shot"
                         : now < resumeEstimateAt ? "Settling after feed" : "Estimating");
                 telemetry.addData("Hub voltage evidence", !feedInProgress && now >= resumeEstimateAt

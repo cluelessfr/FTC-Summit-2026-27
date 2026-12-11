@@ -68,6 +68,8 @@ public final class PollenTurret {
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
+    private static final double MAP_QUADRANT_TRIM_INCHES = 0.40;
+    private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
     private static final double VISION_MIN_AUDIENCE_Y_INCHES = 18;
@@ -115,9 +117,11 @@ public final class PollenTurret {
             Vector opening = mapOpening(audience);
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            double correction = this == BLUE ? 0.2 : -0.2;
-            aim = aim.plus(new Vector(DistanceUnit.METER.fromInches(correction), 0, 0));
-            return aim;
+            // Positive X trim in Blue Audience and Red Opposite, fading at both centerlines.
+            double blueWeight = clamp((pivot.x - CENTER) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
+            double audienceWeight = clamp((CENTER - pivot.y) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
+            double correction = MAP_QUADRANT_TRIM_INCHES * blueWeight * audienceWeight;
+            return aim.plus(new Vector(DistanceUnit.METER.fromInches(correction), 0, 0));
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {

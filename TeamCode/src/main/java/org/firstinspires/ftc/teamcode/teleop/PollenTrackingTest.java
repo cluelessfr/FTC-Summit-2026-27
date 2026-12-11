@@ -122,19 +122,12 @@ public class PollenTrackingTest extends LinearOpMode {
                             voltageUsable ? loadSample.supplyVolts : Double.NaN);
                 }
 
-                // Driver-only stopper control. Update the actual command before
-                // the flywheel so its 0.2-second timer starts on the same loop.
                 flywheelStopper.update(gamepad1);
-                flywheelMotor.updateForTrackingWithBallCount(
-                        gamepad1,
-                        pose,
-                        side,
-                        distanceInches,
-                        ballCount,
-                        flywheelStopper.isOpen());
+                flywheelMotor.updateForTrackingWithBallCount(gamepad1, pose, side,
+                        distanceInches, ballCount, loadSample.supplyVolts, flywheelStopper.isOpen());
 
                 telemetry.addData("Estimated balls in transfer",
-                        ballCount < 0 ? "Unavailable (4-ball RPM)" : Integer.toString(ballCount));
+                        ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));
                 telemetry.addData("Load estimate", feedInProgress ? "Locked for shot"
                         : now < resumeEstimateAt ? "Settling after feed" : "Estimating");
                 telemetry.addData("Hub voltage evidence", !feedInProgress && now >= resumeEstimateAt
