@@ -116,10 +116,10 @@ public class autonpaths {
     private final Pose blueHivePoint2 = poseFactory.of(131.8522, 130.7585, 90);
     private final Pose blueHivePoint2Control1 = poseFactory.of(110.3678, 95.8608, 0);
     private final Pose blueHivePoint3Start = poseFactory.of(131.8522, 130.7585, 90);
-    private final Pose blueHivePoint3 = poseFactory.of(110.4574, 9.5554, 180);
+    private final Pose blueHivePoint3 = poseFactory.of(111.3838, 9.3239, 180);
     private final Pose blueHivePoint3Control1 = poseFactory.of(104.8834, 29.7887, 0);
-    private final Pose blueHivePoint4Start = poseFactory.of(110.4574, 9.5554, 180);
-    private final Pose blueHivePoint4 = poseFactory.of(104.3328, 11.8195, 180);
+    private final Pose blueHivePoint4Start = poseFactory.of(111.3838, 9.3239, 180);
+    private final Pose blueHivePoint4 = poseFactory.of(106.6487, 11.3563, 180);
     private final Pose blueHivePoint5 = poseFactory.of(131.3338, 28.281, -94.4796);
     private final Pose blueHivePoint5Control1 = poseFactory.of(129.6531, 6.8275, 0);
 
@@ -153,5 +153,90 @@ public class autonpaths {
     public Path bluePassiveSupportPath1() {
         return Paths.curve(bluePassiveSupportStart, bluePassiveSupportPoint1Control1, bluePassiveSupportPoint1)
                 .linear(bluePassiveSupportStart, bluePassiveSupportPoint1);
+    }
+
+    // =========================================================
+    // 6. BLUE ACTIVE SUPPORT ROUTE
+    // =========================================================
+    public final Pose blueActiveSupportStart = poseFactory.of(107.7598, 133.4047, 270);
+    private final Pose blueActiveSupportPath1End = poseFactory.of(107.644, 119.1399, 270);
+    private final Pose blueActiveSupportPoint2 = poseFactory.of(131.3338, 44.7237, 180);
+    private final Pose blueActiveSupportPoint2Control1 = poseFactory.of(128.9583, 95.5256, 0);
+
+    public Path blueActiveSupportPath1() {
+        return Paths.line(blueActiveSupportStart, blueActiveSupportPath1End)
+                .linear(blueActiveSupportStart, blueActiveSupportPath1End);
+    }
+
+    public Path blueActiveSupportPath2() {
+        return Paths.curve(blueActiveSupportPath1End, blueActiveSupportPoint2Control1, blueActiveSupportPoint2)
+                .linear(blueActiveSupportPath1End, blueActiveSupportPoint2);
+    }
+
+    // =========================================================
+    // 7. RED HIVE AUTON ROUTE
+    // =========================================================
+    public final Pose redHiveStart = poseFactory.of(55.1894, 8.8106, 90);
+    private final Pose redHivePoint1 = poseFactory.of(55.1415, 11.6067, 90);
+    private final Pose redHivePoint2Start = poseFactory.of(55.1415, 11.6067, 90);
+    private final Pose redHivePoint2 = poseFactory.of(10.5649, 11.0215, 270);
+    private final Pose redHivePoint2Control1 = poseFactory.of(28.3175, 45.1523, 0);
+    private final Pose redHivePoint3Start = poseFactory.of(10.5649, 11.0215, 270);
+    private final Pose redHivePoint3 = poseFactory.of(33.0981, 130.1178, 0);
+    private final Pose redHivePoint3Control1 = poseFactory.of(38.9345, 114.1746, 0);
+    private final Pose redHivePoint4Start = poseFactory.of(33.0981, 130.1178, 0);
+    private final Pose redHivePoint4 = poseFactory.of(37.3745, 130.0876, 0);
+    private final Pose redHivePoint5Start = poseFactory.of(37.3745, 130.0876, 0);
+    private final Pose redHivePoint5 = poseFactory.of(12.0432, 114.2486, 0);
+    private final Pose redHivePoint5Control1 = poseFactory.of(10.5091, 138.1316, 0);
+
+    public Path redHivePath1() {
+        return Paths.line(redHiveStart, redHivePoint1).linear(redHiveStart, redHivePoint1);
+    }
+
+    public Path redHivePath2() {
+        return Paths.curve(redHivePoint2Start, redHivePoint2Control1, redHivePoint2).linear(redHivePoint2Start, redHivePoint2);
+    }
+
+    public Path redHivePath3() {
+        return Paths.curve(redHivePoint3Start, redHivePoint3Control1, redHivePoint3).linear(redHivePoint3Start, redHivePoint3);
+    }
+
+    public Path redHivePath4() {
+        return Paths.line(redHivePoint4Start, redHivePoint4).linear(redHivePoint4Start, redHivePoint4);
+    }
+
+    public Path redHivePath5() {
+        return Paths.curve(redHivePoint5Start, redHivePoint5Control1, redHivePoint5).linear(redHivePoint5Start, redHivePoint5);
+    }
+
+    // =========================================================
+    // 8. RED PASSIVE SUPPORT ROUTE
+    // =========================================================
+    public final Pose redPassiveSupportStart = poseFactory.of(8.1772, 72.9603, 0);
+    private final Pose redPassiveSupportPoint1 = poseFactory.of(8.824, 99.8416, 0);
+    private final Pose redPassiveSupportPoint1Control1 = poseFactory.of(48.5974, 85.1041, 0);
+
+    public Path redPassiveSupportPath1() {
+        return Paths.curve(redPassiveSupportStart, redPassiveSupportPoint1Control1, redPassiveSupportPoint1)
+                .linear(redPassiveSupportStart, redPassiveSupportPoint1);
+    }
+
+    // =========================================================
+    // 9. RED ACTIVE SUPPORT ROUTE
+    // =========================================================
+    public final Pose redActiveSupportStart = poseFactory.of(40.3678, 8.579, 90);
+    private final Pose redActiveSupportPath1End = poseFactory.of(40.252, 15.3887, 90);
+    private final Pose redActiveSupportPoint2 = poseFactory.of(8.824, 99.8416, 0);
+    private final Pose redActiveSupportPoint2Control1 = poseFactory.of(20.1121, 36.9339, 0);
+
+    public Path redActiveSupportPath1() {
+        return Paths.line(redActiveSupportStart, redActiveSupportPath1End)
+                .linear(redActiveSupportStart, redActiveSupportPath1End);
+    }
+
+    public Path redActiveSupportPath2() {
+        return Paths.curve(redActiveSupportPath1End, redActiveSupportPoint2Control1, redActiveSupportPoint2)
+                .linear(redActiveSupportPath1End, redActiveSupportPoint2);
     }
 }
