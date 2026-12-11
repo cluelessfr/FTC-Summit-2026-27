@@ -39,10 +39,10 @@ public class FlywheelMotor {
     private static final long FEED_SETTLE_NANOS = 100_000_000L;
     private static final long MAX_FEED_SAMPLE_GAP_NANOS = 100_000_000L;
 
-    // Distance-based RPM fallback, reduced by 15 RPM.
+    // Distance-based RPM fallback. Includes the 25 RPM across-the-field reduction.
     private static final double MIN_PLANNER_DISTANCE_INCHES = 17.48;
     private static final double MAX_PLANNER_DISTANCE_INCHES = 89.84;
-    private static final double RPM_INTERCEPT = 1913;
+    private static final double RPM_INTERCEPT = 1888;
     private static final double RPM_PER_INCH = 10.74;
 
     public enum ShotZone {
@@ -66,41 +66,41 @@ public class FlywheelMotor {
             Alliance.BLUE;
 
     // Columns: 1 ball, 2 balls, 3 balls, 4 balls.
-    // Blue Back calibration.
+    // Blue Back calibration with the 25 RPM across-the-field reduction.
     private static final double[][] ZONE_RPM = {
-            {2210, 2410, 2485, 2525}, // A1
-            {2135, 2285, 2310, 2285}, // A2
-            {2085, 2335, 2360, 2310}, // A3
-            {2135, 2285, 2310, 2285}, // A4
-            {2185, 2485, 2585, 2585}, // A5
-            {2310, 2660, 2685, 2785}, // A6
+            {2185, 2385, 2460, 2500}, // A1
+            {2110, 2260, 2285, 2260}, // A2
+            {2060, 2310, 2335, 2285}, // A3
+            {2110, 2260, 2285, 2260}, // A4
+            {2160, 2460, 2560, 2560}, // A5
+            {2285, 2635, 2660, 2760}, // A6
 
             {Double.NaN, Double.NaN,
                     Double.NaN, Double.NaN}, // B1
 
-            {2035, 2235, 2335, 2435}, // B2
-            {2085, 2235, 2285, 2385}, // B3
-            {2035, 2235, 2335, 2435}, // B4
-            {2085, 2435, 2535, 2535}, // B5
-            {2285, 2635, 2585, 2735}  // B6
+            {2010, 2210, 2310, 2410}, // B2
+            {2060, 2210, 2260, 2360}, // B3
+            {2010, 2210, 2310, 2410}, // B4
+            {2060, 2410, 2510, 2510}, // B5
+            {2260, 2610, 2560, 2710}  // B6
     };
 
     // End RPM for the legacy timed lookup. The one-ball entries match the starting RPM.
-    // A1/4 uses the sheet sequence 2540 -> 2550, reduced to 2525 -> 2535.
+    // A1/4 uses the sheet sequence 2540 -> 2550, reduced to 2500 -> 2510.
     // Only entries annotated "increase" receive the existing +25 RPM increment.
     private static final double[][] ZONE_END_RPM = {
-            {2210, 2410, 2485, 2535}, // A1
-            {2135, 2285, 2310, 2285}, // A2
-            {2085, 2335, 2360, 2310}, // A3
-            {2135, 2285, 2310, 2285}, // A4
-            {2185, 2510, 2610, 2610}, // A5
-            {2310, 2660, 2685, 2785}, // A6
+            {2185, 2385, 2460, 2510}, // A1
+            {2110, 2260, 2285, 2260}, // A2
+            {2060, 2310, 2335, 2285}, // A3
+            {2110, 2260, 2285, 2260}, // A4
+            {2160, 2485, 2585, 2585}, // A5
+            {2285, 2635, 2660, 2760}, // A6
             {Double.NaN, Double.NaN, Double.NaN, Double.NaN}, // B1: not measured
-            {2035, 2260, 2360, 2460}, // B2
-            {2085, 2235, 2285, 2385}, // B3
-            {2035, 2260, 2360, 2460}, // B4
-            {2085, 2435, 2535, 2535}, // B5
-            {2285, 2635, 2585, 2735}  // B6
+            {2010, 2235, 2335, 2435}, // B2
+            {2060, 2210, 2260, 2360}, // B3
+            {2010, 2235, 2335, 2435}, // B4
+            {2060, 2410, 2510, 2510}, // B5
+            {2260, 2610, 2560, 2710}  // B6
     };
 
     enum ShotLoad {
