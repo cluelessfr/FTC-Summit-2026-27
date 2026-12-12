@@ -45,9 +45,16 @@ public class RedAllianceTeleOp extends LinearOpMode {
         boolean feedInProgress = false;
         long resumeEstimateAt = Long.MIN_VALUE;
         long voltageQuietSince = -1;
+        double idleHubVoltage = intakeMotor.getHubVoltage();
 
         try {
             while (opModeInInit()) {
+                double sample = intakeMotor.getHubVoltage();
+                if (Double.isFinite(sample) && sample > 0) {
+                    idleHubVoltage = sample;
+                }
+                telemetry.addData("Flywheel INIT voltage", Double.isFinite(idleHubVoltage) && idleHubVoltage > 0
+                        ? String.format("%.2f V", idleHubVoltage) : "Unavailable");
                 telemetry.addData("Target HIVE", ALLIANCE);
                 if (pinpoint.hasRestoredAutonomousPose()) {
                     telemetry.addLine("Using saved Auto pose");
@@ -121,8 +128,11 @@ public class RedAllianceTeleOp extends LinearOpMode {
                 }
 
                 flywheelStopper.update(gamepad1);
-                flywheelMotor.updateForTrackingWithBallCount(gamepad1, pose, side,
-                        distanceInches, ballCount, loadSample.supplyVolts, flywheelStopper.isOpen());
+                flywheelMotor.updateForAllianceTeleOp(gamepad1, pose, side,
+                        distanceInches, ballCount, idleHubVoltage, flywheelStopper.isOpen());
+
+                telemetry.addData("Flywheel voltage trim", "+%.0f RPM (INIT)",
+                        FlywheelMotor.voltageRpmTrim(idleHubVoltage));
 
                 telemetry.addData("Estimated balls in transfer",
                         ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));

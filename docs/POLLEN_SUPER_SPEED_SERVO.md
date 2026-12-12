@@ -6,6 +6,10 @@ At 4.8 V the standard 25-4 is rated for 0.055 s per 60° unloaded and 55 oz-in s
 
 After mounting the standard servo, use **POLLEN Servo ONLY** with the flywheel off. At home (1500 µs), check that the launcher points straight ahead. Check travel in small steps and measure the actual angle at roughly 1070 and 1930 µs from both directions. Those pulses nominally model about +99.5° and −99.5° of turret rotation. If measured center or scale changes, update `POLLEN_FORWARD_PULSE_US` and `POLLEN_TURRET_DEGREES_PER_US` in `TurretServo.java` from those readings. Check the full intended travel before running automatic tracking.
 
+## December 11 late aim switches
+
+On the current checkout, a single 0.15° overrun moved the servo goal from −199.75° to +159.90° in the desktop replay. An established travel branch now waits for 60 ms of continuous overrun when the demand is less than 0.50° beyond the limit. A return inside travel clears the timer, and an overrun of 0.50° or more still wraps on that update. The replay also covers a small late Limelight correction while aiming at the same CELL. If usable tags from the same exposure disagree on which CELL is raised, the tracker keeps the previous target and waits for a consistent frame. The tracker logs CELL and wrap changes as they happen. The Control Hub was disconnected during this check. [Desktop replay](../tests/turret/PollenLateSwitchChecks.java)
+
 ## December 4 aim and RPM regression
 
 The standard 25-4 SKU was confirmed. The team reported aiming errors during motion and after stopping, with good shots on the right from the Red-side viewpoint and poor RPM on the left. The prior servo-swap commit changed the expected-model label and comments. Its PWM direction, pulse limits, angle calibration, ramp, and camera timing stayed the same.

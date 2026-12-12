@@ -22,12 +22,14 @@ import java.util.Objects;
 
 /** Tracks the raised HIVE opening for the selected alliance. */
 public final class PollenTurret {
-    private static final TrackingMode TRACKING_MODE = TrackingMode.COMBINED;
+    private static final TrackingMode TRACKING_MODE = TrackingMode.PINPOINT_ONLY;
     private enum TrackingMode { PINPOINT_ONLY, LIMELIGHT_ONLY, COMBINED }
     private static final int PIPELINE = 0;
     private static final TurretServo.Calibration SERVO_CALIBRATION = TurretServo.POLLEN;
     static final double TRAVEL_DEGREES = SERVO_CALIBRATION.symmetricTravelDegrees();
     private static final double TRAVEL_ROUNDING_TOLERANCE_DEGREES = 1e-8;
+    private static final double IMMEDIATE_WRAP_OVERRUN_DEGREES = 0.50;
+    private static final double SMALL_WRAP_CONFIRM_SECONDS = 0.060;
     private static final double SETTLED_AIM_DEADBAND_DEGREES = 0.30;
     private static final double STEADY_MAP_AIM_DEADBAND_DEGREES = 0.05;
     private static final double STEADY_MAP_AIM_SECONDS = 0.15;
@@ -52,9 +54,9 @@ public final class PollenTurret {
     private static final double CAMERA_HEIGHT_ABOVE_EXIT_METERS = DistanceUnit.METER.fromInches(4);
     private static final Vector LENS_FROM_PIVOT = new Vector(-0.035, 0,
             PollenMapAim.LAUNCH_HEIGHT_METERS + CAMERA_HEIGHT_ABOVE_EXIT_METERS - TURRET_PIVOT_HEIGHT_METERS);
-    // Estimate from the photo-test geometry, translated to the current Pinpoint reference.
-    static final double TURRET_LEFT_OFFSET_MM = -56.0;
-    static final double TURRET_BACK_OFFSET_MM = 63.47845;
+    // Horizontal displacement from the Pinpoint reference to the turret axis.
+    static final double TURRET_LEFT_OFFSET_MM = 0.0;
+    static final double TURRET_BACK_OFFSET_MM = 0.0;
     private static final Vector PIVOT = turretPivotOffset(TURRET_LEFT_OFFSET_MM, TURRET_BACK_OFFSET_MM);
     private static final Vector CAMERA_AIM_PIVOT = new Vector(0, 0, 0);
     private static final double CENTER = DistanceUnit.METER.fromInches(InitializePinpoint.FIELD_CENTER_INCHES);
@@ -63,13 +65,14 @@ public final class PollenTurret {
     static final double BLUE_HIVE_X_INCHES = 84.76;
     static final double BLUE_AUDIENCE_Y_INCHES = 57.28;
     static final double BLUE_OPPOSITE_Y_INCHES = 86.72;
+    private static final boolean USE_DYNAMIC_PINPOINT_AIM = false;
+    private static final double MAP_QUADRANT_TRIM_INCHES = 0.20;
+    private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
     private static final double MAP_X_TRIM_INCHES = 0.50;
     private static final double MAP_Y_TRIM_INCHES = 1.25;
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
     private static final double MAP_FULL_TRIM_Y_DISTANCE_INCHES = 18;
     private static final double MAP_ZERO_TRIM_Y_DISTANCE_INCHES = 38;
-    private static final double MAP_QUADRANT_TRIM_INCHES = 0.25;
-    private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
     private static final double VISION_MIN_BLUE_X_INCHES = 66;
     private static final double VISION_MAX_BLUE_X_INCHES = 102;
     private static final double VISION_MIN_AUDIENCE_Y_INCHES = 18;
@@ -114,14 +117,18 @@ public final class PollenTurret {
         }
 
         Vector mapAim(boolean audience, Vector pivot) {
+            return mapAim(audience, pivot, USE_DYNAMIC_PINPOINT_AIM);
+        }
+
+        Vector mapAim(boolean audience, Vector pivot, boolean dynamic) {
             Vector opening = mapOpening(audience);
+            if (!dynamic) return opening;
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            // Positive X trim in Blue Audience and Red Opposite, fading at both centerlines.
             double blueWeight = clamp((pivot.x - CENTER) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
             double audienceWeight = clamp((CENTER - pivot.y) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
-            double correction = MAP_QUADRANT_TRIM_INCHES * blueWeight * audienceWeight;
-            return aim.plus(new Vector(DistanceUnit.METER.fromInches(correction), 0, 0));
+            double xTrim = MAP_QUADRANT_TRIM_INCHES * blueWeight * audienceWeight;
+            return aim.plus(new Vector(DistanceUnit.METER.fromInches(xTrim), 0, 0));
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {
@@ -154,6 +161,8 @@ public final class PollenTurret {
     private String frameStatus = "Waiting";
     private double nextDiagnosticTime;
     private Source loggedSource;
+    private Boolean loggedCell;
+    private boolean loggedWrapping;
 
     public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint) {
         this(hardwareMap, pinpoint, Alliance.BLUE);
@@ -285,21 +294,34 @@ public final class PollenTurret {
             return;
         }
         List<FiducialResult> tags = result.getFiducialResults();
-        Observation best = null;
+        Observation audience = null;
+        Observation opposite = null;
         if (tags != null) {
             rawTags = tags.size();
             for (FiducialResult tag : tags) {
                 Observation candidate = readTag(tag, cameraRelative ? null : atCapture.pose,
                         servoAngle, exposureInZone);
-                if (candidate != null && candidate.closerThan(best)) best = candidate;
+                if (candidate == null) continue;
+                if (candidate.audience) {
+                    if (candidate.closerThan(audience)) audience = candidate;
+                } else if (candidate.closerThan(opposite)) {
+                    opposite = candidate;
+                }
             }
         }
+        Observation best = consistentObservation(audience, opposite);
         if (best == null) {
-            frameStatus = "No usable HIVE tags";
+            frameStatus = audience == null && opposite == null ? "No usable HIVE tags" : "Conflicting CELL tags";
             return;
         }
         frameStatus = tracker.observe(best, capture) ? "Accepted"
                 : tracker.wrapping ? "Sweep: keeping last target" : "Exposure already used or from sweep";
+    }
+
+    static Observation consistentObservation(Observation audience, Observation opposite) {
+        // The two CELLs cannot both be raised. Wait for an unambiguous exposure.
+        if (audience != null && opposite != null) return null;
+        return audience != null ? audience : opposite;
     }
 
     static double captureAgeMillis(long staleMs, double captureMs, double targetingMs) {
@@ -400,6 +422,7 @@ public final class PollenTurret {
         telemetry.addData("POLLEN target", "%s / %s / %s", alliance, TRACKING_MODE, tracker.source);
         telemetry.addData("Aim command", "%.1f / %.1f deg%s", tracker.command, tracker.goal,
                 tracker.source == Source.HOLD ? "" : tracker.wrapping ? " (wrapping)"
+                        : Double.isFinite(tracker.wrapOverrunSeconds) ? " (confirming limit)"
                         : tracker.atLimit ? " (travel limit)" : "");
         double servoPosition = SERVO_CALIBRATION.commandPositionForAngle(tracker.command);
         telemetry.addData("Servo command", "%.3f (%d us)", servoPosition,
@@ -428,9 +451,12 @@ public final class PollenTurret {
     }
 
     private void logTracking(double now, Pose pose) {
-        if (now < nextDiagnosticTime && tracker.source == loggedSource) return;
+        if (now < nextDiagnosticTime && tracker.source == loggedSource
+                && Objects.equals(tracker.row, loggedCell) && tracker.wrapping == loggedWrapping) return;
         nextDiagnosticTime = now + 0.20;
         loggedSource = tracker.source;
+        loggedCell = tracker.row;
+        loggedWrapping = tracker.wrapping;
         Vector aim = tracker.aim;
         Observation accepted = tracker.accepted;
         Vector map = accepted == null || cameraRelative ? null : alliance.mapOpening(accepted.audience);
@@ -481,6 +507,7 @@ public final class PollenTurret {
         private Vector aim;
         private Vector visionOpening;
         private double continuousGoal = Double.NaN;
+        private double wrapOverrunSeconds = Double.NaN;
         private boolean wrapping;
         private double wrapSettledAt = Double.NEGATIVE_INFINITY;
         private double headingDegrees;
@@ -636,6 +663,7 @@ public final class PollenTurret {
 
         private void clearBearingRoute() {
             continuousGoal = Double.NaN;
+            wrapOverrunSeconds = Double.NaN;
             steadyMapGoal = Double.NaN;
             if (wrapping) wrapSettledAt = lastStep;
             wrapping = false;
@@ -766,10 +794,17 @@ public final class PollenTurret {
             } else {
                 continuousGoal += Math.IEEEremainder(bearing - continuousGoal, 360);
             }
-            // Switch branches on the first out-of-range update and keep that branch through the sweep.
-            if (!wrapping && Math.abs(continuousGoal) > TRAVEL_DEGREES + TRAVEL_ROUNDING_TOLERANCE_DEGREES) {
-                continuousGoal -= Math.copySign(360, continuousGoal);
-                wrapping = true;
+            // A small excursion can be pose or vision noise. Clamp while confirming it.
+            double overrun = Math.abs(continuousGoal) - TRAVEL_DEGREES;
+            if (!wrapping && overrun > TRAVEL_ROUNDING_TOLERANCE_DEGREES) {
+                wrapOverrunSeconds = Double.isNaN(wrapOverrunSeconds) ? 0 : wrapOverrunSeconds + dt;
+                if (overrun >= IMMEDIATE_WRAP_OVERRUN_DEGREES || wrapOverrunSeconds >= SMALL_WRAP_CONFIRM_SECONDS) {
+                    continuousGoal -= Math.copySign(360, continuousGoal);
+                    wrapping = true;
+                    wrapOverrunSeconds = Double.NaN;
+                }
+            } else {
+                wrapOverrunSeconds = Double.NaN;
             }
             atLimit = Math.abs(continuousGoal) >= TRAVEL_DEGREES - TRAVEL_ROUNDING_TOLERANCE_DEGREES;
             // Select and commit the wrap from the current bearing. The lead only adjusts the servo goal within that route.

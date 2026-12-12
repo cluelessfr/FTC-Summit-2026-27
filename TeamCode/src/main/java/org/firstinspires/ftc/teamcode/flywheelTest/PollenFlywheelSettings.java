@@ -10,6 +10,33 @@ final class PollenFlywheelSettings {
     static final DistanceCurve MEASURED_SHOTS = new DistanceCurve(new double[][] {
     });
 
+    // {flywheel RPM, horizontal distance to first floor contact in inches}
+    static final DistanceCurve FLOOR_INFERRED_SHOTS = shotsFromFloorRanges(new double[][] {
+        {2000, 93.5},
+        {2100, 108.5},
+        {2200, 119.5},
+        {2300, 127.0},
+        {2400, 135.0},
+        {2500, 144.0}
+    });
+
+    private static DistanceCurve shotsFromFloorRanges(double[][] floorRanges) {
+        double launchHeight = 10.0;
+        double openingHeight = 1.457128 / 0.0254;
+        double launchSlope = Math.tan(Math.toRadians(77.5));
+        double[][] shots = new double[floorRanges.length][2];
+        for (int i = 0; i < floorRanges.length; i++) {
+            double range = floorRanges[i][1];
+            // y(x) = launchHeight + launchSlope * x - curvature * x².
+            // The floor touchdown fixes curvature. The larger root is the descending crossing.
+            double curvature = (launchHeight + launchSlope * range) / (range * range);
+            double discriminant = launchSlope * launchSlope - 4 * curvature * (openingHeight - launchHeight);
+            double descendingRange = (launchSlope + Math.sqrt(discriminant)) / (2 * curvature);
+            shots[i] = new double[]{floorRanges[i][0], descendingRange};
+        }
+        return new DistanceCurve(shots);
+    }
+
     static final class DistanceCurve {
         private final double[][] points;
 
