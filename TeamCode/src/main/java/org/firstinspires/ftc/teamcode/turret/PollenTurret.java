@@ -70,10 +70,7 @@ public final class PollenTurret {
     static final double BLUE_AUDIENCE_Y_INCHES = 57.28;
     static final double BLUE_OPPOSITE_Y_INCHES = 86.72;
     private static final boolean USE_DYNAMIC_PINPOINT_AIM = false;
-    private static final double MAP_QUADRANT_TRIM_INCHES = 0.20;
-    private static final double RED_PINPOINT_AIM_X_TRIM_INCHES = 0.40;
-    private static final double BLUE_PINPOINT_AIM_X_TRIM_INCHES = 0.40;
-    private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
+    private static final double PINPOINT_AIM_X_TRIM_INCHES = 0.30;
     private static final double MAP_X_TRIM_INCHES = 0.50;
     private static final double MAP_Y_TRIM_INCHES = 1.25;
     private static final double MAP_SIDE_Y_TRIM_INCHES = 0.50;
@@ -128,16 +125,13 @@ public final class PollenTurret {
 
         Vector mapAim(boolean audience, Vector pivot, boolean dynamic) {
             Vector opening = mapOpening(audience);
-            double allianceTrim = this == RED ? RED_PINPOINT_AIM_X_TRIM_INCHES : BLUE_PINPOINT_AIM_X_TRIM_INCHES;
+            double allianceTrim = PINPOINT_AIM_X_TRIM_INCHES;
             if (!dynamic) {
                 return opening.plus(new Vector(DistanceUnit.METER.fromInches(allianceTrim), 0, 0));
             }
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
-            double blueWeight = clamp((pivot.x - CENTER) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
-            double audienceWeight = clamp((CENTER - pivot.y) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
-            double xTrim = MAP_QUADRANT_TRIM_INCHES * blueWeight * audienceWeight;
-            return aim.plus(new Vector(DistanceUnit.METER.fromInches(xTrim + allianceTrim), 0, 0));
+            return aim.plus(new Vector(DistanceUnit.METER.fromInches(allianceTrim), 0, 0));
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {

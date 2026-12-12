@@ -3,10 +3,12 @@ package org.firstinspires.ftc.teamcode.autoTest;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.hardware.CRServo;
 
 import org.firstinspires.ftc.teamcode.turret.PollenTurret;
 
+@Disabled
 @Autonomous(name = "Blue Full Send Path and Flower Test", group = "Test")
 public class FullSendBlueFlowerTest extends PedroPathTest {
     private CRServo flowerServo;

@@ -32,7 +32,7 @@ public class ActiveSupportAutonBlue extends PedroPathTest {
     protected void initMechanisms() {
         intake = new IntakeMotor(hardwareMap);
         stopper = new FlywheelStopper(hardwareMap, false);
-        flywheel = new FlywheelMotor(hardwareMap, FlywheelMotor.Alliance.BLUE);
+        flywheel = new FlywheelMotor(hardwareMap, FlywheelMotor.Alliance.valueOf(trackingAlliance().name()));
     }
 
     @Override
@@ -97,19 +97,20 @@ public class ActiveSupportAutonBlue extends PedroPathTest {
 
     @Override
     protected Pose startPose() {
-        return pose(107.75981996726678, 133.40466448445173, 270);
+        return routePose(107.75981996726678, 133.40466448445173, 270, rotateBlueRoute());
     }
 
     @Override
     protected Leg[] buildRoute(Pose start) {
-        Pose point1 = new Pose(107.6440261865794, 128.7494458393557);
-        Pose point2 = new Pose(131.33380630397772, 44.723726326186);
+        boolean rotated = rotateBlueRoute();
+        Pose point1 = routePose(107.6440261865794, 128.7494458393557, 0, rotated);
+        Pose point2 = routePose(131.33380630397772, 44.723726326186, 0, rotated);
 
         return new Leg[] {
                 new Leg(line(start, point1)
-                        .linear(Math.toRadians(270), Math.toRadians(270)), 6000),
-                new Leg(curve(point1, new Pose(128.95829049609824, 95.52558308682087), point2)
-                        .linear(Math.toRadians(270), Math.toRadians(180)))
+                        .linear(routeHeading(270, rotated), routeHeading(270, rotated)), 6000),
+                new Leg(curve(point1, routePose(128.95829049609824, 95.52558308682087, 0, rotated), point2)
+                        .linear(routeHeading(270, rotated), routeHeading(180, rotated)))
         };
     }
 }

@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 import org.firstinspires.ftc.teamcode.pedroPathing.LatestPose;
 import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
+import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
 import org.firstinspires.ftc.teamcode.turret.PollenTurret;
 
 abstract class PedroPathTest extends OpMode {
@@ -21,6 +22,7 @@ abstract class PedroPathTest extends OpMode {
 
     protected abstract Pose startPose();
     protected abstract Leg[] buildRoute(Pose start);
+    protected boolean rotateBlueRoute() { return false; }
     protected PollenTurret.Alliance trackingAlliance() { return null; }
     protected void initMechanisms() { }
     protected void updateInitMechanisms() { }
@@ -120,6 +122,16 @@ abstract class PedroPathTest extends OpMode {
 
     protected static Pose pose(double x, double y, double headingDeg) {
         return new Pose(x, y, Math.toRadians(headingDeg));
+    }
+
+    protected static Pose routePose(double x, double y, double headingDeg, boolean rotated) {
+        double fieldWidth = 2 * InitializePinpoint.FIELD_CENTER_INCHES;
+        return new Pose(rotated ? fieldWidth - x : x, rotated ? fieldWidth - y : y,
+                routeHeading(headingDeg, rotated));
+    }
+
+    protected static double routeHeading(double headingDeg, boolean rotated) {
+        return Math.toRadians(headingDeg + (rotated ? 180 : 0));
     }
 
     protected static final class Leg {

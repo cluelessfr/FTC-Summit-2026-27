@@ -33,9 +33,8 @@ public class FlywheelMotor {
     private static final double FEEDFORWARD_VOLTAGE_STEP = 0.10;
     private static final long ALLIANCE_TWO_BALL_BOOST_DELAY_NANOS = 50_000_000L;
     private static final double ALLIANCE_TWO_BALL_BOOST_RPM = 25;
-    private static final long ALLIANCE_HEAVY_BOOST_DELAY_NANOS = 500_000_000L;
-    private static final double ALLIANCE_HEAVY_BOOST_RPM = 125;
-    private static final double ALLIANCE_FOUR_BALL_EXTRA_BOOST_RPM = 50;
+    private static final long ALLIANCE_HEAVY_BOOST_DELAY_NANOS = 300_000_000L;
+    private static final double ALLIANCE_HEAVY_BOOST_RPM = 50;
     private static final double ALLIANCE_HEAVY_OFF_CENTER_REDUCTION_RPM = 25;
     private static final double FRONT_SHOT_ONE_BALL_RPM = 2000;
     private static final long TELEOP_STOPPER_BOOST_DELAY_NANOS = 200_000_000L;
@@ -358,31 +357,30 @@ public class FlywheelMotor {
                                                boolean stopperOpen) {
         updateTrigger(gamepad);
         updateTrackedRpm(pose, side, distanceInches, shotLoadForBallCount(ballCount),
-                gamepad.circle, stopperOpen, false, 0);
+                gamepad.circle, stopperOpen, false);
     }
 
     public void updateForAllianceTeleOp(Gamepad gamepad, Pose2D pose, HiveSide side,
                                        double distanceInches, int ballCount, double supplyVolts,
                                        boolean stopperOpen) {
-        updateForAlliance(gamepad, pose, side, distanceInches, ballCount, supplyVolts, stopperOpen, 0);
+        updateForAlliance(gamepad, pose, side, distanceInches, ballCount, supplyVolts, stopperOpen);
     }
 
     public void updateForAllianceAutonomous(Gamepad gamepad, Pose2D pose, HiveSide side,
                                             double distanceInches, int ballCount, double supplyVolts,
                                             boolean stopperOpen) {
-        updateForAlliance(gamepad, pose, side, distanceInches, ballCount, supplyVolts,
-                stopperOpen, 0);
+        updateForAlliance(gamepad, pose, side, distanceInches, ballCount, supplyVolts, stopperOpen);
     }
 
     private void updateForAlliance(Gamepad gamepad, Pose2D pose, HiveSide side,
                                    double distanceInches, int ballCount, double supplyVolts,
-                                   boolean stopperOpen, double extraBoostRpm) {
+                                   boolean stopperOpen) {
         standbyEnabled = false;
         updateTrigger(gamepad);
         ShotLoad load = ballCount < 0 || ballCount > 4 ? ShotLoad.ONE : shotLoadForBallCount(ballCount);
         updateAllianceFeedforward(supplyVolts);
         updateTrackedRpm(pose, side, distanceInches, load,
-                gamepad.circle, stopperOpen, true, extraBoostRpm);
+                gamepad.circle, stopperOpen, true);
         long now = System.nanoTime();
         if (flywheelRunning && now >= nextAllianceLogNanos) {
             nextAllianceLogNanos = now + 200_000_000L;
@@ -413,20 +411,21 @@ public class FlywheelMotor {
             throw new IllegalStateException("Tracked RPM requires an alliance.");
         }
         updateTrackedRpm(pose, side, distanceInches, shotLoadForCurrent(transferAmps),
-                feedRequested, stopperOpen, false, 0);
+                feedRequested, stopperOpen, false);
     }
 
     private void updateTrackedRpm(Pose2D pose, HiveSide side, double distanceInches,
                                   ShotLoad estimatedLoad, boolean feedRequested,
-                                  boolean stopperOpen, boolean allianceTeleOp, double extraBoostRpm) {
+                                  boolean stopperOpen, boolean allianceTeleOp) {
         double rpmReduction = allianceTeleOp ? ALLIANCE_SHOT_RPM_REDUCTION : 0;
         double loadRpmOffset = 0;
         if (allianceTeleOp) {
+            // Alliance starting targets follow R-175, R-80, R+15, R+110 for one through four balls.
             switch (estimatedLoad) {
-                case TWO: loadRpmOffset = 125; break;
-                case THREE: loadRpmOffset = 50; break;
-                case FOUR: loadRpmOffset = 100; break;
-                default: loadRpmOffset = -25; break;
+                case TWO: loadRpmOffset = 20; break;
+                case THREE: loadRpmOffset = 115; break;
+                case FOUR: loadRpmOffset = 210; break;
+                default: loadRpmOffset = -75; break;
             }
         }
         fieldX = pose == null ? Double.NaN : officialXFromPinpoint(pose.getY(DistanceUnit.INCH));
@@ -435,8 +434,11 @@ public class FlywheelMotor {
                 && Double.isFinite(pose.getHeading(AngleUnit.RADIANS));
         if (usesMeasuredShotCurve()) {
             boolean valid = coordinateMode && isOnField(fieldX, fieldY) && side != null;
+            double measuredReduction = allianceTeleOp
+                    ? 270 - 95 * Math.max(1, estimatedLoad.ballCount)
+                    : rpmReduction - loadRpmOffset;
             updateMeasuredShot(valid ? side : null, valid ? distanceInches : Double.NaN,
-                    feedRequested, rpmReduction - loadRpmOffset);
+                    feedRequested, measuredReduction);
             return;
         }
         // Hold the selected RPM until the driver releases feed.
@@ -506,11 +508,12 @@ public class FlywheelMotor {
                 : heavyBurst ? ALLIANCE_HEAVY_BOOST_DELAY_NANOS : ALLIANCE_TWO_BALL_BOOST_DELAY_NANOS;
         double boostRpm = !allianceTeleOp ? HEAT_MAP_OPEN_STOPPER_BOOST_RPM
                 : heavyBurst ? ALLIANCE_HEAVY_BOOST_RPM : ALLIANCE_TWO_BALL_BOOST_RPM;
-        if (allianceTeleOp && activeShotLoad == ShotLoad.FOUR) {
-            boostRpm += ALLIANCE_FOUR_BALL_EXTRA_BOOST_RPM;
+        if (allianceTeleOp && heavyBurst) {
+            boostDelay = ALLIANCE_HEAVY_BOOST_DELAY_NANOS;
+            boostRpm = ALLIANCE_HEAVY_BOOST_RPM;
         }
         applyRpmRequest(feedRequested, rpm - rpmReduction, boostOpen,
-                boostDelay, boostRpm + extraBoostRpm);
+                boostDelay, boostRpm);
     }
 
     public static double officialXFromPinpoint(

@@ -1,10 +1,12 @@
 package org.firstinspires.ftc.teamcode.autoTest;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+@Disabled
 @Autonomous(name = "Flower Autonomous Only", group = "Test")
 public class FlowerAutonomousTest extends LinearOpMode {
     private static final long MOVE_MS = 2600;

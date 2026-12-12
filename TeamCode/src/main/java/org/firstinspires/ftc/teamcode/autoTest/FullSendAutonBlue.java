@@ -35,7 +35,7 @@ public class FullSendAutonBlue extends PedroPathTest {
     protected void initMechanisms() {
         intake = new IntakeMotor(hardwareMap);
         stopper = new FlywheelStopper(hardwareMap, false);
-        flywheel = new FlywheelMotor(hardwareMap, FlywheelMotor.Alliance.BLUE);
+        flywheel = new FlywheelMotor(hardwareMap, FlywheelMotor.Alliance.valueOf(trackingAlliance().name()));
         flower = new FlowerMech(hardwareMap);
     }
 
@@ -105,37 +105,41 @@ public class FullSendAutonBlue extends PedroPathTest {
 
     @Override
     protected Pose startPose() {
-        return pose(86.2222, 133.4047, 270);
+        return routePose(86.2222, 133.4047, 270, rotateBlueRoute());
     }
 
     @Override
     protected Leg[] buildRoute(Pose start) {
-        return buildFullSendRoute(start);
+        return buildFullSendRoute(start, rotateBlueRoute());
     }
 
     static Leg[] buildFullSendRoute(Pose start) {
-        Pose point1 = new Pose(85.8748, 133.2668);
-        Pose point2 = new Pose(132.4239630791999, 122.53372281982621);
-        Pose pickupEnd = new Pose(135.63, 127.89);
-        Pose point3 = new Pose(107.03161799550004, 12.822668181734556);
-        Pose point4 = new Pose(91.49810441652689, 23.414294150912283);
-        Pose flowerEnd = new Pose(92.54, 14.26);
-        Pose point6 = new Pose(131.3338, 28.281);
+        return buildFullSendRoute(start, false);
+    }
+
+    private static Leg[] buildFullSendRoute(Pose start, boolean rotated) {
+        Pose point1 = routePose(85.8748, 133.2668, 0, rotated);
+        Pose point2 = routePose(132.4239630791999, 122.53372281982621, 0, rotated);
+        Pose pickupEnd = routePose(135.63, 127.89, 0, rotated);
+        Pose point3 = routePose(107.03161799550004, 12.822668181734556, 0, rotated);
+        Pose point4 = routePose(91.49810441652689, 23.414294150912283, 0, rotated);
+        Pose flowerEnd = routePose(92.54, 12.76, 0, rotated);
+        Pose point6 = routePose(131.3338, 28.281, 0, rotated);
 
         return new Leg[] {
                 new Leg(line(start, point1)
-                        .linear(Math.toRadians(270), Math.toRadians(270)), 5000),
-                new Leg(curve(point1, new Pose(110.3678, 95.8608), point2)
-                        .linear(Math.toRadians(270), Math.toRadians(90))),
-                new Leg(line(point2, pickupEnd).constant(Math.toRadians(90)), 1000),
-                new Leg(curve(pickupEnd, new Pose(115.1537, 106.295), point3)
-                        .linear(Math.toRadians(90), Math.toRadians(180)), 3000),
+                        .linear(routeHeading(270, rotated), routeHeading(270, rotated)), 5000),
+                new Leg(curve(point1, routePose(110.3678, 95.8608, 0, rotated), point2)
+                        .linear(routeHeading(270, rotated), routeHeading(90, rotated))),
+                new Leg(line(point2, pickupEnd).constant(routeHeading(90, rotated)), 1000),
+                new Leg(curve(pickupEnd, routePose(115.1537, 106.295, 0, rotated), point3)
+                        .linear(routeHeading(90, rotated), routeHeading(180, rotated)), 3000),
                 new Leg(line(point3, point4)
-                        .linear(Math.toRadians(180), Math.toRadians(280))),
+                        .linear(routeHeading(180, rotated), routeHeading(280, rotated))),
                 new Leg(line(point4, flowerEnd)
-                        .constant(Math.toRadians(280)), 6000),
-                new Leg(curve(flowerEnd, new Pose(108.5026, 34.0195), point6)
-                        .linear(Math.toRadians(280), Math.toRadians(180)))
+                        .constant(routeHeading(280, rotated)), 6000),
+                new Leg(curve(flowerEnd, routePose(108.5026, 34.0195, 0, rotated), point6)
+                        .linear(routeHeading(280, rotated), routeHeading(180, rotated)))
         };
     }
 }
