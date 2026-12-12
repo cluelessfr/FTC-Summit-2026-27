@@ -162,7 +162,7 @@ public class ActiveSupportAutoRed extends OpMode {
     private void beginShooting() {
         shootingTimer.reset();
         spinupTimer.reset();
-        if (flywheel != null) flywheel.spinUp1Ball();
+        if (flywheel != null) flywheel.spinUp();
         state = State.SHOOTING_SPINUP;
         status = "Shooting (2500 ms)";
     }

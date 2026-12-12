@@ -265,7 +265,7 @@ public class FullSendAutoRedHive extends OpMode {
     private void beginShooting() {
         shootingTimer.reset();
         spinupTimer.reset();
-        if (flywheel != null) flywheel.spinUp4Ball();
+        if (flywheel != null) flywheel.spinUp();
         state = State.SHOOTING_SPINUP;
         status = "Shooting (2500 ms)";
     }
