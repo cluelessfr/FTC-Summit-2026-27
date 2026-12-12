@@ -225,10 +225,10 @@ public class autonpaths {
     // =========================================================
     // 9. RED ACTIVE SUPPORT ROUTE
     // =========================================================
-    public final Pose redActiveSupportStart = poseFactory.of(40.3678, 8.579, 90);
-    private final Pose redActiveSupportPath1End = poseFactory.of(40.252, 15.3887, 90);
-    private final Pose redActiveSupportPoint2 = poseFactory.of(8.824, 99.8416, 0);
-    private final Pose redActiveSupportPoint2Control1 = poseFactory.of(20.1121, 36.9339, 0);
+    public final Pose redActiveSupportStart = poseFactory.of(34.8097, 8.3474, 90);
+    private final Pose redActiveSupportPath1End = poseFactory.of(34.9255, 14.2308, 90);
+    private final Pose redActiveSupportPoint2 = poseFactory.of(9.5707, 99.8455, -89.1212);
+    private final Pose redActiveSupportPoint2Control1 = poseFactory.of(10.3871, 46.6199, 0);
 
     public Path redActiveSupportPath1() {
         return Paths.line(redActiveSupportStart, redActiveSupportPath1End)
@@ -237,6 +237,6 @@ public class autonpaths {
 
     public Path redActiveSupportPath2() {
         return Paths.curve(redActiveSupportPath1End, redActiveSupportPoint2Control1, redActiveSupportPoint2)
-                .linear(redActiveSupportPath1End, redActiveSupportPoint2);
+                .reverseTangent();
     }
 }

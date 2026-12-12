@@ -21,7 +21,10 @@ public class PassiveSupportAutoBlue extends OpMode {
 
     @Override
     public void start() {
-        follower.follow(paths.bluePassiveSupportPath1());
+        if (follower != null) {
+            follower.holdEnd.set(true);
+            follower.follow(paths.bluePassiveSupportPath1());
+        }
     }
 
     @Override
