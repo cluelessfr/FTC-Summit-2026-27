@@ -27,7 +27,7 @@ public class RobotCentricANDIntakeMotorANDIntakeServoANDFlywheelStopperANDFlywhe
                 telemetry.addData("Status", "Initialized");
                 drive.addInitializationTelemetry(telemetry);
                 telemetry.addLine("GP1: left stick moves, right stick X turns.");
-                telemetry.addLine("GP1: A toggles intake and transfer. Right trigger reverses both.");
+                telemetry.addLine("GP1: A toggles intake and transfer. Hold right trigger to reverse both.");
                 intakeMotor.addTelemetry(telemetry);
                 telemetry.addLine("Servos: X 0.45 / 0.37; Y 0.52 / 0.00; hold D-pad left/right to adjust.");
                 telemetry.update();

@@ -21,7 +21,6 @@ public class IntakeMotor {
 
     private int direction = 1;
     private boolean lastMotor = false;
-    private boolean lastDirection = false;
 
     public IntakeMotor(HardwareMap hardwareMap) {
         intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
@@ -42,11 +41,7 @@ public class IntakeMotor {
         }
         lastMotor = gamepad.cross;
 
-        boolean reversePressed = gamepad.right_trigger >= TRIGGER_THRESHOLD;
-        if (reversePressed && !lastDirection) {
-            direction = -direction;
-        }
-        lastDirection = reversePressed;
+        direction = gamepad.right_trigger >= TRIGGER_THRESHOLD ? -1 : 1;
         applyPower();
     }
 

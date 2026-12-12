@@ -32,7 +32,7 @@ public class PollenFlywheelPidfTest extends LinearOpMode {
             telemetry.addLine("Use an empty transfer for the velocity step test.");
             telemetry.addData("Starting velocity PIDF", original);
             telemetry.addLine("Left trigger toggles flywheel. RB switches 2000 / 2600 RPM.");
-            telemetry.addLine("A/Cross toggles intake and transfer. Right trigger reverses both.");
+            telemetry.addLine("A/Cross toggles intake and transfer. Hold right trigger to reverse both.");
             telemetry.addLine("For a loaded test, wait for READY TO FEED, then hold B/Circle to feed.");
             telemetry.addLine("While stopped, D-pad left/right selects a gain. Up/down edits it.");
             telemetry.addLine("Hold LB for 10x gain steps. X zeros P, I, D. Y restores starting gains.");

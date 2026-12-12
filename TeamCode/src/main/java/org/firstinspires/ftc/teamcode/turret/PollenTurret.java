@@ -14,6 +14,10 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.localization.InitializePinpoint;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
+import com.pedropathing.follower.Follower;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
@@ -67,6 +71,8 @@ public final class PollenTurret {
     static final double BLUE_OPPOSITE_Y_INCHES = 86.72;
     private static final boolean USE_DYNAMIC_PINPOINT_AIM = false;
     private static final double MAP_QUADRANT_TRIM_INCHES = 0.20;
+    private static final double RED_PINPOINT_AIM_X_TRIM_INCHES = 0.40;
+    private static final double BLUE_PINPOINT_AIM_X_TRIM_INCHES = 0.40;
     private static final double MAP_QUADRANT_FULL_TRIM_DISTANCE = DistanceUnit.METER.fromInches(12);
     private static final double MAP_X_TRIM_INCHES = 0.50;
     private static final double MAP_Y_TRIM_INCHES = 1.25;
@@ -122,13 +128,16 @@ public final class PollenTurret {
 
         Vector mapAim(boolean audience, Vector pivot, boolean dynamic) {
             Vector opening = mapOpening(audience);
-            if (!dynamic) return opening;
+            double allianceTrim = this == RED ? RED_PINPOINT_AIM_X_TRIM_INCHES : BLUE_PINPOINT_AIM_X_TRIM_INCHES;
+            if (!dynamic) {
+                return opening.plus(new Vector(DistanceUnit.METER.fromInches(allianceTrim), 0, 0));
+            }
             Vector regionalAim = regionalMapAim(audience, pivot, opening);
             Vector aim = PollenMapAim.withLauncherClearance(this == BLUE, audience, pivot, opening, regionalAim);
             double blueWeight = clamp((pivot.x - CENTER) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
             double audienceWeight = clamp((CENTER - pivot.y) / MAP_QUADRANT_FULL_TRIM_DISTANCE, -1, 1);
             double xTrim = MAP_QUADRANT_TRIM_INCHES * blueWeight * audienceWeight;
-            return aim.plus(new Vector(DistanceUnit.METER.fromInches(xTrim), 0, 0));
+            return aim.plus(new Vector(DistanceUnit.METER.fromInches(xTrim + allianceTrim), 0, 0));
         }
 
         private Vector regionalMapAim(boolean audience, Vector pivot, Vector opening) {
@@ -148,6 +157,9 @@ public final class PollenTurret {
     private final TurretServo servo;
     private final Limelight3A camera;
     private final InitializePinpoint pinpoint;
+    private final Follower autonomousFollower;
+    private final GoBildaPinpointDriver autonomousPinpoint;
+    private long autonomousSampleNanos;
     private final Alliance alliance;
     private final Tracker tracker;
     private long frameId;
@@ -170,6 +182,19 @@ public final class PollenTurret {
 
     public PollenTurret(HardwareMap hardwareMap, InitializePinpoint pinpoint, Alliance alliance) {
         this.pinpoint = pinpoint;
+        this.autonomousFollower = null;
+        this.autonomousPinpoint = null;
+        this.alliance = Objects.requireNonNull(alliance, "alliance");
+        tracker = new Tracker(alliance);
+        servo = new TurretServo(hardwareMap, SERVO_CALIBRATION);
+        homeStarted = System.nanoTime() * 1e-9;
+        camera = TRACKING_MODE == TrackingMode.PINPOINT_ONLY ? null : hardwareMap.tryGet(Limelight3A.class, "limelight");
+    }
+
+    public PollenTurret(HardwareMap hardwareMap, Follower follower, Alliance alliance) {
+        this.pinpoint = null;
+        this.autonomousFollower = Objects.requireNonNull(follower, "follower");
+        this.autonomousPinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get());
         this.alliance = Objects.requireNonNull(alliance, "alliance");
         tracker = new Tracker(alliance);
         servo = new TurretServo(hardwareMap, SERVO_CALIBRATION);
@@ -178,7 +203,7 @@ public final class PollenTurret {
     }
 
     public void start() {
-        frameId = pinpoint.getPoseFrameId();
+        if (pinpoint != null) frameId = pinpoint.getPoseFrameId();
         if (camera != null) {
             camera.pipelineSwitch(PIPELINE);
             camera.start();
@@ -201,7 +226,7 @@ public final class PollenTurret {
             tracker.changeAimReference();
             cameraRelative = useCameraFrame;
         }
-        tracker.record(pinpoint.getPoseSampleNanos() * 1e-9, current);
+        tracker.record((pinpoint != null ? pinpoint.getPoseSampleNanos() : autonomousSampleNanos) * 1e-9, current);
         if (now - homeStarted < HOME_SETTLE_SECONDS) {
             tracker.step(now, null);
             frameStatus = "Homing";
@@ -227,6 +252,12 @@ public final class PollenTurret {
     }
 
     private Pose readPinpointPose() {
+        if (autonomousFollower != null) {
+            if (autonomousPinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return null;
+            com.pedropathing.math.Pose pose = autonomousFollower.pose();
+            return new Pose(DistanceUnit.METER.fromInches(pose.x()), DistanceUnit.METER.fromInches(pose.y()),
+                    pose.heading(), autonomousPinpoint.getHeadingVelocity(UnnormalizedAngleUnit.DEGREES));
+        }
         if (frameId != pinpoint.getPoseFrameId()) {
             frameId = pinpoint.getPoseFrameId();
             visionZoneEnteredAt = Double.POSITIVE_INFINITY;
@@ -236,6 +267,12 @@ public final class PollenTurret {
         return pose == null ? null : new Pose(pose.getX(DistanceUnit.METER),
                 pose.getY(DistanceUnit.METER), pose.getHeading(AngleUnit.RADIANS),
                 pinpoint.getHeadingVelocityDegreesPerSecond());
+    }
+
+    /** Call after the follower updates its Pinpoint sample. */
+    public void updateFromPedro(long sampleNanos) {
+        autonomousSampleNanos = sampleNanos;
+        update();
     }
 
     static boolean isInVisionZone(Alliance alliance, Pose pose) {

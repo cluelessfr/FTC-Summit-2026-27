@@ -11,7 +11,7 @@ public class IntakeCurrentTest extends LinearOpMode {
         IntakeMotor intake = new IntakeMotor(hardwareMap);
         TransferLoadPredictor loadPredictor = new TransferLoadPredictor();
         try {
-            telemetry.addLine("A/Cross toggles intake and transfer. Right trigger switches direction.");
+            telemetry.addLine("A/Cross toggles intake and transfer. Hold right trigger to reverse.");
             telemetry.addLine("Ball load uses both motor currents, Hub voltage, and the previous count.");
             telemetry.update();
             waitForStart();

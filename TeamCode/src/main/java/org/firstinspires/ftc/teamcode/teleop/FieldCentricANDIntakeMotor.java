@@ -21,7 +21,7 @@ public class FieldCentricANDIntakeMotor extends LinearOpMode {
                 telemetry.addData("Status", "Initialized");
                 drive.addInitializationTelemetry(telemetry);
                 telemetry.addLine("GP1: Left stick moves. Right stick X turns.");
-                telemetry.addLine("GP1: A toggles intake and transfer. Right trigger reverses both.");
+                telemetry.addLine("GP1: A toggles intake and transfer. Hold right trigger to reverse both.");
                 telemetry.addLine("Intake runs at 100% power when on.");
                 telemetry.update();
                 waitForStart();

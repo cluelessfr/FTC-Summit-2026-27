@@ -14,6 +14,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 import org.firstinspires.ftc.teamcode.pedroPathing.LatestPose;
+import org.firstinspires.ftc.teamcode.intakeTest.IntakeServos;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.instant;
@@ -44,6 +45,7 @@ public class PedroFivePathAutonomous extends OpMode {
 
         follower = Constants.create(hardwareMap);
         follower.setPose(START_POSE);
+        new IntakeServos(hardwareMap);
         paths = new Paths();
 
         panelsTelemetry.debug("Status", "Initialized");

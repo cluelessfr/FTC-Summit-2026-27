@@ -66,7 +66,7 @@ public class RedAllianceTeleOp extends LinearOpMode {
                 }
                 drive.addInitializationTelemetry(telemetry);
                 flywheelMotor.addInitializationTelemetry(telemetry);
-                telemetry.addLine("A/Cross: toggle intake and transfer. Right trigger: reverse.");
+                telemetry.addLine("A/Cross: toggle intake and transfer. Hold right trigger to reverse.");
                 telemetry.addLine("X/Square: extend intake. Y/Triangle: switch intake height.");
                 telemetry.addLine("Left trigger: toggle flywheel. Hold B/Circle: open stopper.");
                 telemetry.addLine("Heat-map RPM uses position and transfer count. Base RPM locks during feed.");
@@ -129,10 +129,7 @@ public class RedAllianceTeleOp extends LinearOpMode {
 
                 flywheelStopper.update(gamepad1);
                 flywheelMotor.updateForAllianceTeleOp(gamepad1, pose, side,
-                        distanceInches, ballCount, idleHubVoltage, flywheelStopper.isOpen());
-
-                telemetry.addData("Flywheel voltage trim", "+%.0f RPM (INIT)",
-                        FlywheelMotor.voltageRpmTrim(idleHubVoltage));
+                        distanceInches, ballCount, loadSample.supplyVolts, flywheelStopper.isOpen());
 
                 telemetry.addData("Estimated balls in transfer",
                         ballCount < 0 ? "Unavailable" : Integer.toString(ballCount));

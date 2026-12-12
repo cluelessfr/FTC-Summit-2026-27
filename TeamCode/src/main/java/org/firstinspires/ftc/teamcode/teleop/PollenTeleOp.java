@@ -38,7 +38,7 @@ public class PollenTeleOp extends LinearOpMode {
                 updateSelectedRpm();
                 telemetry.addData("Target HIVE", ALLIANCE);
                 drive.addInitializationTelemetry(telemetry);
-                telemetry.addLine("A/Cross toggles intake and transfer. Right trigger reverses both.");
+                telemetry.addLine("A/Cross toggles intake and transfer. Hold right trigger to reverse both.");
                 telemetry.addLine("X/Square extends intake. Y/Triangle switches between POLLEN and NECTAR heights.");
                 telemetry.addLine("Left trigger toggles flywheel. Hold B/Circle to open the stopper.");
                 telemetry.addLine("While flywheel is off, click right stick for full-RPM calibration.");

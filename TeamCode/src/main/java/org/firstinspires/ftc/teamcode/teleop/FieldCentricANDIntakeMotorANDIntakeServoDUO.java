@@ -25,7 +25,7 @@ public class FieldCentricANDIntakeMotorANDIntakeServoDUO extends LinearOpMode {
             try {
                 telemetry.addData("Status", "Initialized; waiting for Start");
                 drive.addInitializationTelemetry(telemetry);
-                telemetry.addLine("GP2: A toggles intake and transfer. Right trigger reverses both.");
+                telemetry.addLine("GP2: A toggles intake and transfer. Hold right trigger to reverse both.");
                 telemetry.addLine("GP1 controls the intake servo.");
                 intakeMotor.addTelemetry(telemetry);
                 intakeServos.addTelemetry(telemetry);
