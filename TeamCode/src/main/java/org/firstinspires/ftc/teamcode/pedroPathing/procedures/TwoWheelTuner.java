@@ -10,8 +10,6 @@ import com.pedropathing.tuning.autotune.Procedure;
 import com.pedropathing.tuning.autotune.TuningOpMode;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 public class TwoWheelTuner extends Procedure {
@@ -401,6 +399,6 @@ class TwoWheelOffsets extends TuningOpMode<List<Double>> {
             previous = localizer.pose();
         }
 
-        return Collections.unmodifiableList(Arrays.asList(((-previous.y()) / 2.0), ((-previous.x()) / 2.0)));
+        return List.of(((-previous.y()) / 2.0), ((-previous.x()) / 2.0));
     }
 }

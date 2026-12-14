@@ -154,7 +154,6 @@ class ForwardVelocity extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -213,7 +212,6 @@ class StrafeVelocity extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -275,7 +273,6 @@ class ForwardDeceleration extends TuningOpMode<Double> {
         DrivePowers power = new DrivePowers(1, 0, 0);
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -290,8 +287,6 @@ class ForwardDeceleration extends TuningOpMode<Double> {
 
                 stopping = true;
                 drivetrain.stop(false);
-            } else {
-                drivetrain.drive(power, false);
             }
         }
 
@@ -299,7 +294,6 @@ class ForwardDeceleration extends TuningOpMode<Double> {
 
         while (!end) {
             localizer.update();
-            drivetrain.stop(false);
             double currentVelocity = localizer.twist().toVector2D().x();
             long currentTimeNano = System.nanoTime();
             double dt = (currentTimeNano - previousTimeNano) / 1e9;
@@ -370,7 +364,6 @@ class StrafeDeceleration extends TuningOpMode<Double> {
         DrivePowers power = new DrivePowers(0, 1, 0);
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -385,15 +378,12 @@ class StrafeDeceleration extends TuningOpMode<Double> {
 
                 stopping = true;
                 drivetrain.stop(false);
-            } else {
-                drivetrain.drive(power, false);
             }
         }
 
         boolean end = false;
 
         while (!end) {
-            drivetrain.stop(false);
             localizer.update();
             double currentVelocity = localizer.twist().toVector2D().y();
             long currentTimeNano = System.nanoTime();
@@ -478,7 +468,6 @@ class HeadingBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -531,7 +520,7 @@ class HeadingBraking extends TuningOpMode<List<Double>> {
                         drivetrain.stop();
 
                         double[] c = quadraticFit(velocityToBrakingDistance);
-                        coefficients = Collections.unmodifiableList(Arrays.asList(c[0], c[1]));
+                        coefficients = List.of(c[0], c[1]);
 
                         state = State.DONE;
                     } else {
@@ -618,7 +607,6 @@ class HeadingTuner extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -645,8 +633,6 @@ class HeadingTuner extends TuningOpMode<Double> {
                     done = true;
                     systemIdentification();
                     drivetrain.drive(new DrivePowers(0.0, 0.0, 0.0), false);
-                } else {
-                    drivetrain.drive(new DrivePowers(0.0, 0.0, POWER), false);
                 }
             }
         }
@@ -743,7 +729,6 @@ class ForwardBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -791,7 +776,7 @@ class ForwardBraking extends TuningOpMode<List<Double>> {
 
         if (state == State.DONE) {
             double[] c = quadraticFit(velocityToBrakingDistance);
-            coefficients = Collections.unmodifiableList(Arrays.asList(c[0], c[1]));
+            coefficients = List.of(c[0], c[1]);
         }
 
         return coefficients;
@@ -912,7 +897,6 @@ class StrafeBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -961,7 +945,7 @@ class StrafeBraking extends TuningOpMode<List<Double>> {
 
         if (state == State.DONE) {
             double[] c = quadraticFit(velocityToBrakingDistance);
-            coefficients = Collections.unmodifiableList(Arrays.asList(c[0], c[1]));
+            coefficients = List.of(c[0], c[1]);
         }
 
         return coefficients;
@@ -1074,7 +1058,6 @@ class ForwardTranslational extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -1101,8 +1084,6 @@ class ForwardTranslational extends TuningOpMode<List<Double>> {
                     done = true;
                     systemIdentification();
                     drivetrain.drive(new DrivePowers(0.0, 0.0, 0.0), false);
-                } else {
-                    drivetrain.drive(new DrivePowers(POWER, 0.0, 0.0), false);
                 }
             }
         }
@@ -1113,7 +1094,7 @@ class ForwardTranslational extends TuningOpMode<List<Double>> {
         double kP_small = calculatekP(ALPHA_SMALL);
 
         //  kP_large, kP_small, coast kV, and brake kV (scaled by aggressiveness factor)
-        return Collections.unmodifiableList(Arrays.asList(kP_large, kP_small, kV, kV * VEL_AGGRESSIVENESS));
+        return List.of(kP_large, kP_small, kV, kV * VEL_AGGRESSIVENESS);
     }
 
     private double calculatekP(double alpha) {
@@ -1195,7 +1176,6 @@ class StrafeTranslational extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
-        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -1222,8 +1202,6 @@ class StrafeTranslational extends TuningOpMode<List<Double>> {
                     done = true;
                     systemIdentification();
                     drivetrain.drive(new DrivePowers(0.0, 0.0, 0.0), false);
-                } else {
-                    drivetrain.drive(new DrivePowers(0.0, POWER, 0.0), false);
                 }
             }
         }
@@ -1233,7 +1211,7 @@ class StrafeTranslational extends TuningOpMode<List<Double>> {
         double kP_large = calculatekP(ALPHA_LARGE);
         double kP_small = calculatekP(ALPHA_SMALL);
 
-        return Collections.unmodifiableList(Arrays.asList(kP_large, kP_small));
+        return List.of(kP_large, kP_small);
     }
 
     private double calculatekP(double alpha) {

@@ -11,8 +11,6 @@ import com.qualcomm.hardware.digitalchickenlabs.OctoQuad;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 public class OctoQuadTuner extends Procedure {
@@ -347,6 +345,6 @@ class OctoQuadOffsets extends TuningOpMode<List<Double>> {
             previous =  localizer.pose();
         }
 
-        return Collections.unmodifiableList(Arrays.asList(((-previous.y()) / 2.0), ((-previous.x()) / 2.0)));
+        return List.of(((-previous.y()) / 2.0), ((-previous.x()) / 2.0));
     }
 }

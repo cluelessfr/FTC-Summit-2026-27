@@ -10,8 +10,6 @@ import com.pedropathing.utils.Angle;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 public class OTOSTuner extends Procedure {
@@ -207,6 +205,6 @@ class OTOSOffsets extends TuningOpMode<List<Double>> {
             return null;
         }
 
-        return Collections.unmodifiableList(Arrays.asList(-position.x() / 2.0, -position.y() / 2.0));
+        return List.of(-position.x() / 2.0, -position.y() / 2.0);
     }
 }
