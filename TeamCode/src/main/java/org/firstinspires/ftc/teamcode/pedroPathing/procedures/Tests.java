@@ -143,6 +143,7 @@ class TestsHold extends TuningOpMode<Boolean> {
         follower.setPose(Pose.zero());
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         follower.setPose(Pose.zero());
         follower.update();
         follower.hold(Pose.zero());
@@ -175,6 +176,7 @@ class TestsLine extends TuningOpMode<Boolean> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         follower.setPose(Pose.zero());
         follower.update();
         follower.follow(path1);
@@ -216,6 +218,7 @@ class TestsCurve extends TuningOpMode<Boolean> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         follower.setPose(Pose.zero());
         follower.update();
         follower.follow(path1);
@@ -257,6 +260,7 @@ class TestsInterpolation extends TuningOpMode<Boolean> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         follower.setPose(Pose.zero());
         follower.update();
         follower.follow(path1);
@@ -295,6 +299,7 @@ class TestsLocalization extends TuningOpMode<Boolean> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
 
         while (opModeIsActive()) {
@@ -345,6 +350,7 @@ class TestsOdometry extends TuningOpMode<Boolean> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
 
         timer.reset();
@@ -448,6 +454,7 @@ class TestsDriving extends TuningOpMode<Boolean> {
     public Boolean runTuningOpMode() throws InterruptedException {
         Drivetrain drivetrain = drivetrainFunction.apply(hardwareMap);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         while (opModeIsActive()) {
             drivetrain.drive(new DrivePowers(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x), true);
         }
@@ -468,6 +475,7 @@ class TestsPose extends TuningOpMode<Boolean> {
         Localizer localizer = localizerFunction.apply(hardwareMap);
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         while (opModeIsActive()) {

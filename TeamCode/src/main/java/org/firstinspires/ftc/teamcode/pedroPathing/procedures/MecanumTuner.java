@@ -89,9 +89,10 @@ class SpinMotor extends TuningOpMode<Void> {
 
     @SuppressWarnings("StatementWithEmptyBody")
     @Override
-    protected Void runTuningOpMode() {
+    protected Void runTuningOpMode() throws InterruptedException {
         DcMotor motor = hardwareMap.dcMotor.get(name);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         motor.setPower(0.5);
         while (opModeIsActive()) {
         }

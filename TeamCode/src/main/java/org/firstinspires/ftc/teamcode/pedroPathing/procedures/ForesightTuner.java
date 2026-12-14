@@ -154,6 +154,7 @@ class ForwardVelocity extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -212,6 +213,7 @@ class StrafeVelocity extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -273,6 +275,7 @@ class ForwardDeceleration extends TuningOpMode<Double> {
         DrivePowers power = new DrivePowers(1, 0, 0);
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -367,6 +370,7 @@ class StrafeDeceleration extends TuningOpMode<Double> {
         DrivePowers power = new DrivePowers(0, 1, 0);
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
 
@@ -474,6 +478,7 @@ class HeadingBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -613,6 +618,7 @@ class HeadingTuner extends TuningOpMode<Double> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -737,6 +743,7 @@ class ForwardBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -905,6 +912,7 @@ class StrafeBraking extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -1066,6 +1074,7 @@ class ForwardTranslational extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
@@ -1186,6 +1195,7 @@ class StrafeTranslational extends TuningOpMode<List<Double>> {
 
         Thread.sleep(1000);
         waitForStart();
+        if (isStopRequested()) throw new InterruptedException("Stopped before START");
         localizer.setPose(Pose.zero());
         localizer.update();
         timer.reset();
